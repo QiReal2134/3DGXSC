@@ -157,7 +157,7 @@ struct GPU7{
   // 1080p envelope; quality changes only modify the active viewport.
   float cap=std::min(1.f,std::min(1920.f/W,1080.f/H));
   iw=backW=std::max(2u,u32(W*cap+.5f));ih=backH=std::max(2u,u32(H*cap+.5f));
-  mirrorW=std::max(2u,(backW+1)/2);mirrorH=std::max(2u,(backH+1)/2);
+  mirrorW=std::max(2u,u32(backW*.75f+.5f));mirrorH=std::max(2u,u32(backH*.75f+.5f));
   check7(swap->GetBuffer(0,IID_PPV_ARGS(frame.tex.GetAddressOf())),"Screen buffer");
   check7(dev->CreateRenderTargetView(frame.tex.Get(),nullptr,frame.color.GetAddressOf()),"Screen view");
   makeTarget(hdr,backW,backH,aa);makeDepth(hdr,backW,backH,aa,aa>1);makeTarget(resolved,backW,backH,1,true);

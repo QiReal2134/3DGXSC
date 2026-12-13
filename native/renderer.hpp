@@ -330,6 +330,15 @@ struct Renderer7:GPU7{
   // Reverse Z: a sky triangle at depth zero shades only the empty samples.
   ctx->OMSetDepthStencilState(zRead.Get(),0);screen(skyPS);
   if(!transparent.empty()){
+   if(!isProbe&&!reflected){
+    // Resolve opaque HDR scene for physical Snell refraction through glass & water.
+    ctx->OMSetRenderTargets(0,nullptr,nullptr);
+    if(aa>1)ctx->ResolveSubresource(resolved.tex.Get(),0,hdr.tex.Get(),0,fp);
+    else ctx->CopySubresourceRegion(resolved.tex.Get(),0,0,0,0,hdr.tex.Get(),0,nullptr);
+    ctx->GenerateMips(resolved.srv.Get());
+    ctx->OMSetRenderTargets(1,target.GetAddressOf(),depth.Get());
+    ctx->PSSetShaderResources(6,1,resolved.srv.GetAddressOf());
+   }
    streams(s);ctx->VSSetShader(worldVS.Get(),nullptr,0);ctx->PSSetShader(pixel,nullptr,0);
    std::sort(transparent.begin(),transparent.end(),[&](Piece7*a,Piece7*b){return dot(a->b.center()-b->b.center(),v.fwd.xyz())>0;});
    ctx->OMSetDepthStencilState(zRead.Get(),0);ctx->OMSetBlendState(translucent.Get(),nullptr,~0u);
@@ -409,27 +418,18 @@ struct Renderer7:GPU7{
   if(!rendered)shelter(v);
   if(!shadowOK)sunlight(v);
   if(!probeOK){probe(v);v.modes.y=1;}
-  RayBridge9::Slot* slot=nullptr;
-  traced.Reset();usedRays=false;
-  if(rays&&c.sky.rt&&c.sky.rtQuality>0&&!budget.pressure){
-   // Secondary visibility and reflections are independent of the full-size
-   // MSAA raster pass and run while planar reflections are being rendered.
-   int rq=c.sky.rtQuality;
-   float baseDensity=rq==3?.50f:rq==2?.40f:.30f;
-   float density=budget.scale<.76f?baseDensity*.78f:budget.scale<.91f?baseDensity*.90f:baseDensity;
-   rayWidth=std::clamp(u32(backW*density+.5f),2u,RayBridge9::maxW);
-   rayHeight=std::clamp(u32(backH*density+.5f),2u,RayBridge9::maxH);
-   RayFrame9 params{};params.eye={v.eye.xyz(),float(rq)};params.right=v.right;params.up=v.up;params.forward=v.fwd;
-   params.sun={v.sun.xyz(),.0107f+.031f*v.ambient.w};
-   params.direct={v.solar.xyz(),v.climate.x};params.ambient={v.ambient.xyz(),v.climate.y};
-   params.grid={float(rayWidth),float(rayHeight),0,v.eye.w};
-   slot=&rays->submit(params);usedRays=true;
-   // Static classroom floors use traced reflections. Pool water, actual
-   // mirrors and the polished sports floors retain a live planar view.
-   if(v.modes.w==1.f&&(std::abs(v.sunU.w-5.493f)<.0006f||std::abs(v.sunU.w-9.493f)<.0006f))v.modes.w=0;
-  }else if(rays)rays->valid=false;
   guide.update(c.navigate,c.p,c.yaw,c.fly);
-  actorVerts.clear();makeAvatar7(c.p,avatarEmit7,avatarEmitGPT10);actorCount=(u32)actorVerts.size();
+  actorVerts.clear();
+  u32 dxrPersonStart=0,dxrPersonCount=0;
+  if(!c.p.first&&c.p.lagDist>.92f){
+   makePerson10(c.p,avatarEmit7,avatarEmitGPT10);
+   dxrPersonCount=(u32)actorVerts.size();
+  }
+  if(c.p.room==0){
+   static const kit7::Ball ball;
+   ball.draw(c.p,avatarEmit7);
+  }
+  actorCount=(u32)actorVerts.size();
   clocks.draw(v,c.sky.clock(),[](V3 p,V3 n,unsigned rgb){
    avatarEmit7(p,n,rgb);actorVerts.back().atlas.y=-2;
   });
@@ -437,12 +437,33 @@ struct Renderer7:GPU7{
    avatarEmit7(p,n,rgb);actorVerts.back().atlas.y=-2;
   });
   guideEnd=(u32)actorVerts.size();
-  if(v.modes.w>1.5f&&!c.fly&&v.person.w<.5f&&len(c.eye-c.p.feet)<2.68f){
+  if(!c.fly&&v.person.w<.5f){
+   dxrPersonStart=guideEnd;
    auto walker=c.p;walker.heading=walker.yaw;makePerson10(walker,avatarEmit7,avatarEmitGPT10);
+   dxrPersonCount=(u32)actorVerts.size()-dxrPersonStart;
   }
   reflectionEnd=(u32)actorVerts.size();
   if(reflectionEnd>163840)throw std::runtime_error("Avatar buffer overflow");
   if(reflectionEnd)update(actors,actorVerts.data(),reflectionEnd*sizeof(GPUVertex7));
+  RayBridge9::Slot* slot=nullptr;
+  traced.Reset();usedRays=false;
+  if(rays&&c.sky.rt&&c.sky.rtQuality>0&&!budget.pressure){
+   // Secondary visibility and reflections (including live player avatar BLAS)
+   // run asynchronously while planar reflections are being rendered.
+   int rq=c.sky.rtQuality;
+   float baseDensity=rq==3?.56f:rq==2?.42f:.30f;
+   float density=budget.scale<.76f?baseDensity*.78f:budget.scale<.91f?baseDensity*.90f:baseDensity;
+   rayWidth=std::clamp(u32(backW*density+.5f),2u,RayBridge9::maxW);
+   rayHeight=std::clamp(u32(backH*density+.5f),2u,RayBridge9::maxH);
+   RayFrame9 params{};params.eye={v.eye.xyz(),float(rq)};params.right=v.right;params.up=v.up;params.forward=v.fwd;
+   params.sun={v.sun.xyz(),.0107f+.031f*v.ambient.w};
+   params.direct={v.solar.xyz(),v.climate.x};params.ambient={v.ambient.xyz(),v.climate.y};
+   params.grid={float(rayWidth),float(rayHeight),0,v.eye.w};
+   slot=&rays->submit(params,dxrPersonCount?actorVerts.data()+dxrPersonStart:nullptr,dxrPersonCount);usedRays=true;
+   // Static classroom floors use traced reflections. Pool water, actual
+   // mirrors and the polished sports floors retain a live planar view.
+   if(v.modes.w==1.f&&(std::abs(v.sunU.w-5.493f)<.0006f||std::abs(v.sunU.w-9.493f)<.0006f))v.modes.w=0;
+  }else if(rays)rays->valid=false;
   if(v.person.w>.5f&&actorCount)avatarShadow(v);
   if(v.modes.w>.5f){
    Camera7 r=v;r.modes.x=1;auto n=v.plane.xyz();

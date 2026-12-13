@@ -106,7 +106,7 @@ float sunLight(float3 p,float3 n,float nl) {
  return lerp(v*.25,1,smoothstep(.97,1,max(abs(q.x),abs(q.y))));
 }
 float2 rayUV(float2 screen){
- return clamp(screen*rayGrid.xy,.5,rayGrid.xy-.5)*float2(1./1920.,1./540.);
+ return clamp(screen*rayGrid.xy,.5,rayGrid.xy-.5)*float2(1./2176.,1./612.);
 }
 float3 hybridLight(float2 uv,float z){
  if(rayGrid.z<.5||z>160)return float3(1,1,0);
@@ -307,14 +307,14 @@ float4 worldPS(Pxl i):SV_TARGET{
  float3 light;
  if(!actor && i.uvl.x>0) light=illumination.SampleLevel(linearClamp,i.uvl,0).rgb;
  else light=indoor?float3(.93,.32+.43*max(0,N.y),.115):float3(.96,.79,0);
- float ao=saturate(light.r),ndv=saturate(dot(N,V));float3 R=reflect(-V,N);
- float3 L=sunTex.xyz;float nl=saturate(dot(N,L));
- float3 color=0;
- float2 screenUV=i.coord.xy*extent.zw;
- float3 rt=hybridLight(screenUV,rcp(max(.00001,i.coord.w)));
- if((flags&526371u)!=0||modes.x>.5)rt.z=0;
- float rtBoost=saturate(.76+.08*rayGrid.z);
- ao*=lerp(1.,max(.32,rt.y),.63*rt.z);
+  float aoRaw=saturate(light.r),ndv=saturate(dot(N,V));float3 R=reflect(-V,N);
+  float3 L=sunTex.xyz;float nl=saturate(dot(N,L));
+  float3 color=0;
+  float2 screenUV=i.coord.xy*extent.zw;
+  float3 rt=hybridLight(screenUV,rcp(max(.00001,i.coord.w)));
+  if((flags&526371u)!=0||modes.x>.5)rt.z=0;
+  float rtBoost=saturate(.80+.08*rayGrid.z);
+  float ao=pow(aoRaw,indoor?1.32:1.22)*lerp(1.,max(.26,rt.y),.72*rt.z);
  float night=1.-climate.z;
  float shadow=city?1.:sunLight(p,n0,nl);
  // Raster alpha-cut vegetation and small bevels still cast shadows. The
@@ -323,14 +323,14 @@ float4 worldPS(Pxl i):SV_TARGET{
  if(!city&&!actor&&person.w>.5)vis*=runnerVisibility(p);
  if(indoor){
   float g=light.g,b=light.b;
-  float3 bounce=lerp(float3(.337,.355,.369),float3(.455,.438,.412),saturate(-N.y*.85+.3));
-  float3 amb=bounce*(.28+.72*ao*ao)*lerp(.49,1.,climate.z)
-    +lerp(float3(1.06,1.015,.956),float3(1.29,.969,.655),night)*g*(.79+.17*night)
-    +ambient.rgb*float3(2.44,2.39,2.16)*b*1.145;
+  float3 bounce=lerp(float3(.31,.325,.345),float3(.48,.445,.395),saturate(-N.y*.85+.3));
+  float3 amb=bounce*(.22+.78*ao*ao)*lerp(.46,1.,climate.z)
+    +lerp(float3(1.09,1.02,.925),float3(1.34,.95,.62),night)*g*(.82+.18*night)
+    +ambient.rgb*float3(2.55,2.48,2.28)*b*1.22;
   // The same shot may show an indoor wall, an exterior and an open doorway.
   float daylight=vis*nl;
-  amb+=solar.rgb*.54*daylight*(.49+.51*ao);
-  amb+=float3(.036,.042,.056)*ao;
+  amb+=solar.rgb*.62*daylight*(.45+.55*ao);
+  amb+=float3(.028,.034,.046)*ao;
   if((flags&4194304)!=0){
    // Lower playground: soft light from the open west bays, in contrast
    // with the unshadowed terrace and the high, enclosed upper gym.
@@ -345,24 +345,50 @@ float4 worldPS(Pxl i):SV_TARGET{
   color+=ao*(.11*sunGloss(N,toLamp,V,f0,max(rough,.42))*g+.23*sunGloss(N,toWindow,V,f0,max(rough,.36))*b);
   if((flags&128)!=0)color+=baseColor*float3(.235,.28,.32);
   if(glass){
-   float fres=pow5(1-ndv);
-   float3 envG=indirectReflection(R,p,min(rough,.12));
-   float3 reflG=rayGloss(screenUV,envG,rt.z*.92*rtBoost);
-   float3 glassTint=float3(.76,.88,.96);
-   color=lerp(color*.45,reflG*glassTint,(.14+.58*fres))+sunGloss(N,L,V,float3(.05,.05,.05),max(rough,.08))*solar.rgb*vis*.7;
-   alpha=saturate(alpha+.34*fres);
+   float3 Ng=normalize(N+float3(sin(p.x*1.7+p.y*2.3),cos(p.y*2.1-p.z*1.9),sin(p.z*1.8+p.x*1.5))*.0035);
+   float ndvg=saturate(dot(Ng,V));
+   float fres=pow5(1-ndvg);
+   float F=lerp(.065,.88,fres);
+   float3 envG=indirectReflection(reflect(-V,Ng),p,min(rough,.08));
+   float3 reflG=rayGloss(screenUV,envG,rt.z*.95*rtBoost);
+   float3 sunSp=sunGloss(Ng,L,V,float3(.05,.05,.05),max(rough,.06))*solar.rgb*vis*.9;
+   if(modes.x<.5){
+    float3 refr=refract(-V,Ng,1./1.52);
+    float3 bend=refr+V;
+    float2 shift=float2(dot(bend,rightX.xyz)*rightX.w,-dot(bend,upY.xyz)*upY.w)*clamp(.032/max(.5,dist),.001,.014);
+    float2 baseUV=screenUV*activeRect.xy;
+    float2 uvR=clamp(baseUV+shift*.94,activeRect.zw,activeRect.xy-activeRect.zw);
+    float2 uvG=clamp(baseUV+shift,activeRect.zw,activeRect.xy-activeRect.zw);
+    float2 uvB=clamp(baseUV+shift*1.06,activeRect.zw,activeRect.xy-activeRect.zw);
+    float3 bg=float3(screenTex.SampleLevel(linearClamp,uvR,.25).r,screenTex.SampleLevel(linearClamp,uvG,.25).g,screenTex.SampleLevel(linearClamp,uvB,.25).b);
+    float3 absorb=exp(-float3(.10,.05,.04)/max(.32,ndvg));
+    color=bg*absorb*(1.-F)+reflG*float3(.88,.94,.99)*F+sunSp;
+    alpha=1.;
+   }else{
+    color=lerp(color*.45,reflG*float3(.82,.91,.98),F)+sunSp;
+    alpha=saturate(alpha+.34*fres);
+   }
   }
-  if(water){alpha=.56;color=lerp(float3(.024,.286,.377),color,.3);}
+  if(water&&modes.x<.5){
+   float3 refrW=refract(-V,N,1./1.333);
+   float3 bendW=refrW+V;
+   float2 wShift=float2(dot(bendW,rightX.xyz)*rightX.w,-dot(bendW,upY.xyz)*upY.w)*clamp(.085/max(.6,dist),.003,.032);
+   float2 wUV=clamp(screenUV*activeRect.xy+wShift,activeRect.zw,activeRect.xy-activeRect.zw);
+   float3 under=screenTex.SampleLevel(linearClamp,wUV,.35).rgb;
+   float3 aqua=exp(-float3(.48,.11,.08)/max(.28,ndv));
+   color=lerp(under*aqua,float3(.028,.31,.39),.24);
+   alpha=1.;
+  }else if(water){alpha=.56;color=lerp(float3(.024,.286,.377),color,.3);}
   if(modes.w>.5 && modes.w<1.5 && modes.x<.5 && abs(p.y-sunU.w)<.058 && n0.y>.92 && (water||rough<.55||(flags&65536)!=0)){
    float2 st=i.coord.xy*extent.zw;
    float k=water?.049:.009;st+=k*float2(dot(N-n0,rightX.xyz),dot(N-n0,forwardTime.xyz));
-   float3 refl=mirrorTex.SampleLevel(linearClamp,st,water?.8:rough*6.15+smoothstep(1,14,dist)*1.05).rgb;
+   float3 refl=mirrorTex.SampleLevel(linearClamp,st,water?.45:rough*4.2+smoothstep(1,14,dist)*.75).rgb;
    if(water){
-    float fr=.067+.78*pow5(1-ndv);
-    alpha=.46+.49*fr;color=lerp(float3(.036,.325,.391),refl,saturate(.31+fr));
+    float fr=.045+.84*pow5(1-ndv);
+    alpha=1.;color=lerp(color,refl,saturate(fr));
    }else{
-    float fr=(.044+.28*pow5(1-ndv))*saturate(1.5-rough*1.36);
-    if(rough<.205)fr=.164+.38*pow5(1-ndv);
+    float fr=(.055+.34*pow5(1-ndv))*saturate(1.55-rough*1.32);
+    if(rough<.205)fr=.20+.46*pow5(1-ndv);
     color=lerp(color,refl,fr*ao);
    }
   }
@@ -373,35 +399,57 @@ float4 worldPS(Pxl i):SV_TARGET{
    occ*=lerp(.12,1,smoothstep(.084,.121+length(v)*.009,length(cr)));
   }
   float skySeen=.14+.86*light.g;
-  float3 cloudLight=ambient.rgb*lerp(float3(.65,.49,.37),float3(.955,.963,.995),saturate(N.y*.6+.56));
-  float3 fill=cloudLight*(.38+.62*skySeen)*(.29+.71*ao);
-  float3 sun=solar.rgb;
-  if(city){fill=ambient.rgb*.84;sun*=.805;}
+  // Physical hemisphere fill: cool sky zenith above, warm sunlit ground bounce below.
+  float3 groundBounce=lerp(ambient.rgb*float3(.68,.56,.44),solar.rgb*float3(.22,.19,.15)+ambient.rgb*float3(.72,.64,.52),climate.z*(1.-ambient.w));
+  float3 skyTop=ambient.rgb*float3(.84,.96,1.18);
+  float3 cloudLight=lerp(groundBounce,skyTop,saturate(N.y*.55+.52));
+  float3 fill=cloudLight*(.34+.66*skySeen)*(.24+.76*ao);
+  float3 sun=solar.rgb*float3(1.06,1.02,.96);
+  if(city){fill=ambient.rgb*.82;sun*=.82;}
   if(leaf) {
     float frost=smoothstep(.045,.92,n0.y*.59+.47)*climate.y*smoothstep(.31,.77,noise(p.xz*1.72));
     baseColor=lerp(baseColor,float3(.80,.865,.90),frost*.76);
     float edge=saturate(.58+.42*N.y);float back=abs(dot(N,L));
-    color=baseColor*(ambient.rgb*edge+sun*occ*(.22+.63*back))*(1+max(0,-dot(V,L))*.21);
+    color=baseColor*(ambient.rgb*edge+sun*occ*(.24+.66*back))*(1+max(0,-dot(V,L))*.25);
   }else{
-    float3 direct=sun*occ*(.97*nl+.03)*(.81+.19*ao);
+    float3 direct=sun*occ*(.98*nl+.02)*(.76+.24*ao);
     color=baseColor*(direct+fill);
     float3 f0=lerp(specular,baseColor,metal);
-    color+=min(float3(2.9,2.9,2.9),sunGloss(N,L,V,f0,rough))*sun*occ;
+    color+=min(float3(3.2,3.2,3.2),sunGloss(N,L,V,f0,rough))*sun*occ;
     float3 env=0;
     [branch]if(glass || metal>.22 || rough<.35 || wet>.012)env=indirectReflection(R,p,rough);
     if(glass || metal>.22 || rough<.35){
-     float3 refl=rayGloss(screenUV,env,rt.z*(glass?.94:.86)*rtBoost);
+     float3 refl=rayGloss(screenUV,env,rt.z*(glass?.96:.88)*rtBoost);
      float fres=pow5(1-ndv);
      if(glass){
-      float3 tint=float3(.78,.89,.97);
-      float reflAmt=city?(.24+.58*fres)*(.55+.45*ao):(.16+.64*fres)*(.65+.35*ao);
-      color=lerp(color*.42,refl*tint,reflAmt);
-      if(!city)alpha=saturate(lerp(alpha,.88,.12+.68*fres));
+      float3 Ng=normalize(N+float3(sin(p.x*1.7+p.y*2.3),cos(p.y*2.1-p.z*1.9),sin(p.z*1.8+p.x*1.5))*.0038);
+      float ndvg=saturate(dot(Ng,V));
+      float fg=pow5(1-ndvg);
+      float3 tint=float3(.86,.93,.99);
+      float3 sunSp=sunGloss(Ng,L,V,float3(.055,.055,.055),max(rough,.05))*sun*occ*1.1;
+      if(!city && modes.x<.5){
+       // Physical dielectric glass: Snell refraction + RGB dispersion + Beer-Lambert + DXR Fresnel reflection.
+       float3 refr=refract(-V,Ng,1./1.52);
+       float3 bend=refr+V;
+       float2 shift=float2(dot(bend,rightX.xyz)*rightX.w,-dot(bend,upY.xyz)*upY.w)*clamp(.038/max(.6,dist),.0012,.015);
+       float2 baseUV=screenUV*activeRect.xy;
+       float2 uvR=clamp(baseUV+shift*.93,activeRect.zw,activeRect.xy-activeRect.zw);
+       float2 uvG=clamp(baseUV+shift,activeRect.zw,activeRect.xy-activeRect.zw);
+       float2 uvB=clamp(baseUV+shift*1.07,activeRect.zw,activeRect.xy-activeRect.zw);
+       float3 bg=float3(screenTex.SampleLevel(linearClamp,uvR,.2).r,screenTex.SampleLevel(linearClamp,uvG,.2).g,screenTex.SampleLevel(linearClamp,uvB,.2).b);
+       float3 absorb=exp(-float3(.14,.065,.048)/max(.28,ndvg));
+       float F=lerp(.09,.92,fg);
+       color=bg*absorb*(1.-F)+refl*tint*F+sunSp;
+       alpha=1.;
+      }else{
+       float reflAmt=(.24+.58*fg)*(.55+.45*ao);
+       color=lerp(color*.42,refl*tint,reflAmt)+sunSp;
+      }
      }else if(metal>.22){
-      color+=refl*(.08+.22*fres)*metal*ao;
+      color+=refl*(.10+.26*fres)*metal*ao;
      }else{
-      float glossy=saturate(1.-rough*2.7);
-      color=lerp(color,refl,(.05+.22*fres)*glossy*ao);
+      float glossy=saturate(1.-rough*2.6);
+      color=lerp(color,refl,(.06+.26*fres)*glossy*ao);
      }
     }
     if((flags&32768)!=0)color+=baseColor*ambient.rgb*.72*saturate(-N.y);
@@ -489,9 +537,9 @@ float4 bouncePS(Pxl i):SV_TARGET {
  return float4(max(c,0),alpha);
 }
 float3 tone(float3 x){
- x=max(x-.003,0);
- float3 t=max(x-.475,0);
- return min(x,.475)+.525*t/(t+.525);
+ // Calibrated ACES Filmic tonemapper for realistic architectural contrast and highlight rolloff.
+ x=max(x*.92-.002,0);
+ return saturate((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14));
 }
 // Reconstruct local view-space positions before tonemapping; a small band of
 // contact darkening joins fine unbaked props to furniture, flooring and walls.

@@ -10,15 +10,22 @@ struct RayFrame9 {
  V4 prevEye,prevRight,prevUp,prevForward,grid;
 };
 static_assert(sizeof(RayFrame9)==48*4);
-struct RayMesh9 {
+ struct RayMesh9 {
  struct Attr {u32 normal,material;};
  vector<V3> positions,glassPositions;
  vector<Attr> attrs,glassAttrs;
+ static u32 packNormal(V3 n){
+  auto p=[](float v){return u32(limit7(v*.5f+.5f)*1023.f+.5f);};
+  return p(n.x)|(p(n.y)<<10)|(p(n.z)<<20);
+ }
+ static u32 packLinearColor(V3 c){
+  auto v=[](float x){return u32(255.f*std::sqrt(limit7(x))+.5f);};
+  return v(c.x)|(v(c.y)<<8)|(v(c.z)<<16);
+ }
  void append(const Material7&m,const GPUVertex7*v,const FaceIdx7*f){
   bool isGlass=m.has(GLASS)&&!m.has(CITY7)&&!m.is("solarCell");
   if(!isGlass&&(m.has(WATER|BLEND|LEAF|NET|PAINT)||m.is("sc8Letter")))return;
-  auto value=[](float c){return u32(255*std::sqrt(limit7(c))+.5f);};
-  u32 mat=value(m.color.x)|(value(m.color.y)<<8)|(value(m.color.z)<<16);
+  u32 mat=packLinearColor(m.color);
   if(isGlass){
    mat|=0x08000000u|0x80000000u;
   }else{
@@ -27,7 +34,6 @@ struct RayMesh9 {
    if(m.has(LIT)&&m.emission>.02f)mat|=0x20000000u;
    if(!m.has(INTERIOR8|LAWN|CITY7|CLOTH|CANOPY))mat|=0x10000000u;
   }
-  auto pack=[](float n){return u32(limit7(n*.5f+.5f)*1023.f+.5f);};
   auto& dstPos=isGlass?glassPositions:positions;
   auto& dstAttr=isGlass?glassAttrs:attrs;
   for(u32 j=0;j<m.nt;j++){
@@ -35,14 +41,14 @@ struct RayMesh9 {
    float l=dot(n,n);if(l<.000000017f)continue; // sub-square-centimetre bevels stay raster only
    n=n/std::sqrt(l);u32 surface=mat;
    if(!isGlass&&m.has(INTERIOR8)&&std::abs(n.y)>.78f&&m.rough<.62f)surface|=0x80000000u;
-   dstAttr.push_back({pack(n.x)|(pack(n.y)<<10)|(pack(n.z)<<20),surface});
+   dstAttr.push_back({packNormal(n),surface});
    dstPos.push_back(a);dstPos.push_back(b);dstPos.push_back(c);
   }
  }
 };
 struct RayBridge9 {
  using Resource=ComPtr<ID3D12Resource>;
- static constexpr u32 maxW=960,maxH=540,slots=3;
+ static constexpr u32 maxW=1088,maxH=612,slots=3,maxActorVerts=120000,maxActorTris=maxActorVerts/3;
  struct Slot {
   ComPtr<ID3D12CommandAllocator> alloc;
   Resource result;
@@ -60,7 +66,12 @@ struct RayBridge9 {
  ComPtr<ID3D12RootSignature> root;
  ComPtr<ID3D12DescriptorHeap> descriptors;
  ComPtr<ID3D12PipelineState> trace,filter;
- Resource blas,glassBlas,tlas,triAttrs,history[2];
+ Resource blas,glassBlas,actorBlas,tlas,triAttrs,history[2];
+ Resource actorVerts[slots],actorAttrs[slots],actorScratch,tlasScratch,tlasInst[slots];
+ V3* actorVertPtr[slots]{};
+ RayMesh9::Attr* actorAttrPtr[slots]{};
+ D3D12_RAYTRACING_INSTANCE_DESC* tlasInstPtr[slots]{};
+ UINT staticOpaqueCount=0,staticGlassCount=0;
  HANDLE event=nullptr;
  UINT64 counter=0,seq=0;
  RayFrame9 last{};
@@ -107,6 +118,7 @@ struct RayBridge9 {
  }
  void accel(const RayMesh9& mesh){
   const size_t nOpaque=mesh.attrs.size(),nGlass=mesh.glassAttrs.size();
+  staticOpaqueCount=UINT(nOpaque);staticGlassCount=UINT(nGlass);
   ntri=nOpaque+nGlass;
   if(!nOpaque||ntri>6000000||mesh.positions.size()!=3*nOpaque||mesh.glassPositions.size()!=3*nGlass)throw std::runtime_error("DXR geometry bounds");
   vector<RayMesh9::Attr> allAttrs;allAttrs.reserve(ntri);
@@ -159,21 +171,55 @@ struct RayBridge9 {
    instances[1].InstanceID=UINT(nOpaque);instances[1].InstanceMask=0x02;instances[1].AccelerationStructure=glassBlas->GetGPUVirtualAddress();
    numInst=2;
   }
-  auto inst=upload(instances,numInst*sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
-  in.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;in.NumDescs=numInst;in.InstanceDescs=inst->GetGPUVirtualAddress();
-  auto temp2=buildAS(tlas,in);
+  D3D12_RAYTRACING_GEOMETRY_DESC ageom{};ageom.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+  ageom.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;ageom.Triangles.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;
+  ageom.Triangles.VertexCount=maxActorVerts;ageom.Triangles.VertexBuffer={0,sizeof(V3)};
+  D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS ain{};
+  ain.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+  ain.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD;
+  ain.NumDescs=1;ain.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY;ain.pGeometryDescs=&ageom;
+  D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO asizes{};
+  dev->GetRaytracingAccelerationStructurePrebuildInfo(&ain,&asizes);
+  actorBlas=buffer(asizes.ResultDataMaxSizeInBytes,D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,false,true);
+  actorScratch=buffer(asizes.ScratchDataSizeInBytes,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,false,true);
+  memory+=asizes.ResultDataMaxSizeInBytes+asizes.ScratchDataSizeInBytes;
+  for(u32 k=0;k<slots;k++){
+   actorVerts[k]=buffer(size_t(maxActorVerts)*sizeof(V3),D3D12_RESOURCE_STATE_GENERIC_READ,true);
+   actorAttrs[k]=buffer(size_t(maxActorTris)*sizeof(RayMesh9::Attr),D3D12_RESOURCE_STATE_GENERIC_READ,true);
+   tlasInst[k]=buffer(3*sizeof(D3D12_RAYTRACING_INSTANCE_DESC),D3D12_RESOURCE_STATE_GENERIC_READ,true);
+   D3D12_RANGE empty{0,0};
+   check7(actorVerts[k]->Map(0,&empty,reinterpret_cast<void**>(&actorVertPtr[k])),"Map DXR actor verts");
+   check7(actorAttrs[k]->Map(0,&empty,reinterpret_cast<void**>(&actorAttrPtr[k])),"Map DXR actor attrs");
+   check7(tlasInst[k]->Map(0,&empty,reinterpret_cast<void**>(&tlasInstPtr[k])),"Map DXR TLAS instances");
+  }
+  D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS tin{};
+  tin.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+  tin.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+  tin.NumDescs=3;tin.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY;
+  D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO tsizes{};
+  dev->GetRaytracingAccelerationStructurePrebuildInfo(&tin,&tsizes);
+  tlas=buffer(tsizes.ResultDataMaxSizeInBytes,D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE,false,true);
+  tlasScratch=buffer(tsizes.ScratchDataSizeInBytes,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,false,true);
+  memory+=tsizes.ResultDataMaxSizeInBytes+tsizes.ScratchDataSizeInBytes;
+  std::memcpy(tlasInstPtr[0],instances,numInst*sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
+  tin.NumDescs=numInst;tin.InstanceDescs=tlasInst[0]->GetGPUVirtualAddress();
+  D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC tb{};
+  tb.Inputs=tin;tb.DestAccelerationStructureData=tlas->GetGPUVirtualAddress();
+  tb.ScratchAccelerationStructureData=tlasScratch->GetGPUVirtualAddress();
+  list->BuildRaytracingAccelerationStructure(&tb,0,nullptr);uav(tlas);
   close(++counter);waitCpu(counter);
  }
  void pipeline(){
   D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_UAV,1,2,0,0};
-  D3D12_ROOT_PARAMETER args[6]{};
+  D3D12_ROOT_PARAMETER args[7]{};
   args[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;args[0].Constants={0,0,48};
-  for(int i=1;i<=4;i++){
-   args[i].ParameterType=i<=2?D3D12_ROOT_PARAMETER_TYPE_SRV:D3D12_ROOT_PARAMETER_TYPE_UAV;
-   args[i].Descriptor={UINT((i-1)%2),0};
-  }
+  args[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;args[1].Descriptor={0,0};
+  args[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;args[2].Descriptor={1,0};
+  args[3].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;args[3].Descriptor={0,0};
+  args[4].ParameterType=D3D12_ROOT_PARAMETER_TYPE_UAV;args[4].Descriptor={1,0};
   args[5].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;args[5].DescriptorTable={1,&range};
-  D3D12_ROOT_SIGNATURE_DESC d{};d.NumParameters=6;d.pParameters=args;
+  args[6].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;args[6].Descriptor={2,0};
+  D3D12_ROOT_SIGNATURE_DESC d{};d.NumParameters=7;d.pParameters=args;
   ComPtr<ID3DBlob> sig,err;
   HRESULT hr=D3D12SerializeRootSignature(&d,D3D_ROOT_SIGNATURE_VERSION_1,sig.GetAddressOf(),err.GetAddressOf());
   if(FAILED(hr)&&err)std::cerr<<(char*)err->GetBufferPointer()<<"\n";
@@ -231,12 +277,72 @@ struct RayBridge9 {
   accel(mesh);active=true;
   std::cout<<"DXR tier 1.1 | SM 6.5 inline rays | "<<ntri<<" triangles | AS + attributes + history + shared outputs "<<(memory>>20)<<" MiB | "<<seconds7()-start<<" s\n";
  }
- Slot& submit(RayFrame9 v){
-  Slot& s=ring[seq%slots];
+ Slot& submit(RayFrame9 v,const GPUVertex7* actorData=nullptr,u32 actorVertCount=0){
+  const u32 slotIdx=u32(seq%slots);
+  Slot& s=ring[slotIdx];
   if(s.stamp){
    waitCpu(s.stamp);check7(queue->Wait(consumed.Get(),s.stamp),"DXR wait for recycled surface");
   }
   check7(s.alloc->Reset(),"DXR reset allocator");check7(list->Reset(s.alloc.Get(),trace.Get()),"DXR reset list");
+  // Build dynamic player BLAS & 3-instance TLAS so reflections and shadows see the live avatar.
+  u32 triCount=std::min(actorVertCount/3u,maxActorTris);
+  u32 usedTris=0;
+  if(actorData&&triCount){
+   V3* vp=actorVertPtr[slotIdx];
+   RayMesh9::Attr* ap=actorAttrPtr[slotIdx];
+   for(u32 i=0;i<triCount;i++){
+    const GPUVertex7& v0=actorData[i*3],&v1=actorData[i*3+1],&v2=actorData[i*3+2];
+    V3 n=cross(v1.p-v0.p,v2.p-v0.p);float l=dot(n,n);if(l<1e-10f)continue;
+    n=n/std::sqrt(l);
+    u32 col=0;
+    if(v0.atlas.y>=0.f){
+     u32 c=u32(std::lround(v0.atlas.x));
+     col=((c>>16)&255u)|(((c>>8)&255u)<<8)|((c&255u)<<16);
+    }else{
+     col=RayMesh9::packLinearColor({v0.uv.x,v0.uv.y,v0.atlas.x});
+    }
+    vp[usedTris*3]=v0.p;vp[usedTris*3+1]=v1.p;vp[usedTris*3+2]=v2.p;
+    ap[usedTris]={RayMesh9::packNormal(n),col|0x04000000u};
+    usedTris++;
+   }
+  }
+  D3D12_RAYTRACING_INSTANCE_DESC* inst=tlasInstPtr[slotIdx];
+  std::memset(inst,0,3*sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
+  UINT numInst=0;
+  inst[numInst].Transform[0][0]=inst[numInst].Transform[1][1]=inst[numInst].Transform[2][2]=1;
+  inst[numInst].InstanceID=0;inst[numInst].InstanceMask=0x01;inst[numInst].AccelerationStructure=blas->GetGPUVirtualAddress();
+  numInst++;
+  if(staticGlassCount){
+   inst[numInst].Transform[0][0]=inst[numInst].Transform[1][1]=inst[numInst].Transform[2][2]=1;
+   inst[numInst].InstanceID=staticOpaqueCount;inst[numInst].InstanceMask=0x02;inst[numInst].AccelerationStructure=glassBlas->GetGPUVirtualAddress();
+   numInst++;
+  }
+  if(usedTris){
+   D3D12_RAYTRACING_GEOMETRY_DESC ageom{};ageom.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+   ageom.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;ageom.Triangles.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;
+   ageom.Triangles.VertexCount=usedTris*3;ageom.Triangles.VertexBuffer={actorVerts[slotIdx]->GetGPUVirtualAddress(),sizeof(V3)};
+   D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS ain{};
+   ain.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+   ain.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD;
+   ain.NumDescs=1;ain.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY;ain.pGeometryDescs=&ageom;
+   D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC ab{};
+   ab.Inputs=ain;ab.DestAccelerationStructureData=actorBlas->GetGPUVirtualAddress();
+   ab.ScratchAccelerationStructureData=actorScratch->GetGPUVirtualAddress();
+   list->BuildRaytracingAccelerationStructure(&ab,0,nullptr);uav(actorBlas);
+   inst[numInst].Transform[0][0]=inst[numInst].Transform[1][1]=inst[numInst].Transform[2][2]=1;
+   inst[numInst].InstanceID=0x800000u;inst[numInst].InstanceMask=0x04;inst[numInst].AccelerationStructure=actorBlas->GetGPUVirtualAddress();
+   numInst++;
+  }
+  D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS tin{};
+  tin.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+  tin.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+  tin.NumDescs=numInst;tin.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY;
+  tin.InstanceDescs=tlasInst[slotIdx]->GetGPUVirtualAddress();
+  D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC tb{};
+  tb.Inputs=tin;tb.DestAccelerationStructureData=tlas->GetGPUVirtualAddress();
+  tb.ScratchAccelerationStructureData=tlasScratch->GetGPUVirtualAddress();
+  list->BuildRaytracingAccelerationStructure(&tb,0,nullptr);uav(tlas);
+
   bool keep=valid&&last.grid.x==v.grid.x&&last.grid.y==v.grid.y&&last.eye.w==v.eye.w&&dot(last.forward.xyz(),v.forward.xyz())>.87f
     &&len(last.eye.xyz()-v.eye.xyz())<2.1f&&dot(last.sun.xyz(),v.sun.xyz())>.99998f&&std::abs(last.direct.w-v.direct.w)<.13f;
   v.prevEye={last.eye.xyz(),keep?1.f:0.f};v.prevRight=last.right;v.prevUp=last.up;v.prevForward=last.forward;v.forward.w=float(seq%4096);
@@ -249,6 +355,7 @@ struct RayBridge9 {
   list->SetComputeRootUnorderedAccessView(3,curr->GetGPUVirtualAddress());
   list->SetComputeRootUnorderedAccessView(4,prev->GetGPUVirtualAddress());
   list->SetComputeRootDescriptorTable(5,s.gpu);
+  list->SetComputeRootShaderResourceView(6,actorAttrs[slotIdx]->GetGPUVirtualAddress());
   barrier(s.result,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
   UINT w=(UINT(v.grid.x)+7)/8,h=(UINT(v.grid.y)+7)/8;
   list->Dispatch(w,h,1);uav(curr);list->SetPipelineState(filter.Get());list->Dispatch(w,h,1);uav(curr);uav(prev);

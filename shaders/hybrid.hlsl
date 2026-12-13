@@ -1,5 +1,6 @@
-// Campus 10 | DXR 1.1 inline rays with adjustable quality (1=Standard, 2=High, 3=Ultra),
-// opaque + glass dual-instance TLAS, multi-sample shadows/AO, and shadowed reflections.
+// Campus 10.2 | DXR 1.1 inline rays with live player BLAS (mask 0x04),
+// opaque campus (0x01), glass panes (0x02), crisp reflections showing the player,
+// and 3 adjustable quality tiers (1=Standard, 2=High, 3=Ultra).
 cbuffer Camera : register(b0) {
     float4 eye, rightX, upY, forwardFrame; // eye.w = quality (1..3)
     float4 sunDisk, directRain, ambientSnow;
@@ -8,6 +9,7 @@ cbuffer Camera : register(b0) {
 };
 RaytracingAccelerationStructure campus : register(t0);
 StructuredBuffer<uint2> attributes : register(t1);
+StructuredBuffer<uint2> actorAttributes : register(t2);
 struct Sample9 {
     float4 light; // sun visibility, AO visibility, forward depth, history count
     float4 spec;  // reflected radiance + packed normal bits
@@ -41,37 +43,51 @@ float3 hemisphere(float2 u,float3 n) {
     float3 t,b;basis(n,t,b);float si,co;sincos(u.y*6.2831853,si,co);
     return n*sqrt(saturate(1-u.x))+sqrt(u.x)*(co*t+si*b);
 }
-// Opaque mask 0x01 only: sunlight and sky AO pass through campus glass windows.
-float occluder(float3 o,float3 d,float farZ) {
-    RayDesc r={o,.002,d,farZ};
+float3 evalSky(float3 dir) {
+    float h=saturate(dir.y+.02);
+    float3 zenith=ambientSnow.rgb*float3(.26,.68,1.38);
+    float3 horizon=ambientSnow.rgb*float3(2.35,2.45,2.55);
+    float3 sky=lerp(horizon,zenith,pow(h,.48));
+    float l=saturate(dot(dir,sunDisk.xyz));
+    sky+=directRain.rgb*(.18*pow(l,10.)+1.65*pow(l,140.));
+    return sky;
+}
+// Opaque campus + live player (mask 0x05): sunlight passes through glass windows,
+// while the player casts real shadows.
+float occluder(float3 o,float3 d,float farZ,uint mask) {
+    RayDesc r={o,.0025,d,farZ};
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
-    q.TraceRayInline(campus,0,0x01,r);q.Proceed();
+    q.TraceRayInline(campus,0,mask,r);q.Proceed();
     return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT?q.CommittedRayT():farZ+1;
 }
-float3 reflectScene(float3 origin,float3 dir,float maxDist,uint quality) {
-    RayDesc r={origin,.009,dir,maxDist};
+// Reflection ray traces opaque campus (0x01) + live player avatar (0x04) = 0x05!
+float3 reflectScene(float3 origin,float3 dir,float maxDist,uint quality,out bool hitActor) {
+    hitActor=false;
+    RayDesc r={origin,.008,dir,maxDist};
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
-    q.TraceRayInline(campus,0,0x01,r);q.Proceed();
+    q.TraceRayInline(campus,0,0x05,r);q.Proceed();
     if(q.CommittedStatus()==COMMITTED_TRIANGLE_HIT) {
-        uint idx=q.CommittedInstanceID()+q.CommittedPrimitiveIndex();
-        uint2 m=attributes[idx];
+        uint instId=q.CommittedInstanceID();
+        bool isActor=(instId>=0x800000u);
+        hitActor=isActor;
+        uint2 m=isActor?actorAttributes[q.CommittedPrimitiveIndex()]:attributes[instId+q.CommittedPrimitiveIndex()];
         float3 n=decode(m.x);
         if(dot(n,dir)>0)n=-n;
         float3 hitP=origin+dir*q.CommittedRayT();
-        float3 fill=ambientSnow.rgb*(.75+.25*n.y);
-        if(m.y&0x40000000)fill+=float3(.34,.315,.28);
+        float3 baseCol=rgb(m.y);
+        float3 skyFill=lerp(ambientSnow.rgb*float3(.78,.72,.64),ambientSnow.rgb*float3(.88,.98,1.15),saturate(n.y*.5+.5));
+        if(m.y&0x40000000)skyFill+=float3(.38,.36,.33);
+        if(isActor&&grid.w>.5)skyFill+=float3(.44,.42,.39);
         float sunVis=1.;
         float ndl=saturate(dot(n,sunDisk.xyz));
         if(quality>=2 && ndl>.01 && directRain.x>.015) {
-            sunVis=occluder(hitP+n*.025,sunDisk.xyz,110.)>110.?1.:.12;
+            sunVis=occluder(hitP+n*.025,sunDisk.xyz,110.,0x01)>110.?1.:.08;
         }
-        float3 lit=fill+.68*directRain.rgb*ndl*sunVis;
-        if(m.y&0x20000000)lit+=1.35;
-        return rgb(m.y)*lit;
+        float3 lit=skyFill+directRain.rgb*(isActor?(.85*ndl+.08):(.78*ndl))*sunVis;
+        if(m.y&0x20000000)lit+=1.55;
+        return baseCol*lit;
     }
-    float h=saturate(dir.y);
-    float3 sky=ambientSnow.rgb*lerp(2.55,.95,pow(h,.55));
-    return sky+directRain.rgb*pow(saturate(dot(dir,sunDisk.xyz)),96.)*1.15;
+    return evalSky(dir);
 }
 [numthreads(8,8,1)]
 void Trace(uint3 id:SV_DispatchThreadID) {
@@ -102,34 +118,38 @@ void Trace(uint3 id:SV_DispatchThreadID) {
             float sumVis=0;
             [loop] for(uint s=0;s<nSun;s++) {
                 float3 l=disk(seq(ix+s*0x9e377u,f),sunDisk.xyz,sunDisk.w);
-                sumVis+=occluder(o,l,160.)>160.?1.:0.;
+                sumVis+=occluder(o,l,160.,0x05)>160.?1.:0.;
             }
             vis=sumVis/float(nSun);
         }
-        float aoMaxDist=quality==3?62.:quality==2?52.:42.;
+        float aoMaxDist=quality==3?65.:quality==2?54.:42.;
         if(distance<aoMaxDist) {
             uint nAo=quality;
-            float radius=lerp(quality==3?1.85:quality==2?1.52:1.18,quality==3?1.05:.76,grid.w);
+            float radius=lerp(quality==3?1.95:quality==2?1.58:1.22,quality==3?1.12:.80,grid.w);
             float sumAo=0;
             [loop] for(uint s=0;s<nAo;s++) {
                 float3 a=hemisphere(seq(ix+0x50123u+s*0x7f4a7u,f),n);
-                float h=occluder(o,a,radius);
-                sumAo+=1.-saturate(1.-h/radius)*.84;
+                float h=occluder(o,a,radius,0x01);
+                sumAo+=1.-saturate(1.-h/radius)*.88;
             }
             ao=sumAo/float(nAo);
         }
     }
     float3 refl=0;
-    float reflMaxDist=quality==3?145.:quality==2?110.:75.;
+    bool hitActor=false;
+    float reflMaxDist=quality==3?155.:quality==2?118.:80.;
     bool doRefl=isGlass || (distance<reflMaxDist && ((m.y&0x80000000u)||((m.y&0x10000000u)&&directRain.w>.015&&n.y>.65)));
     if(doRefl && distance<reflMaxDist) {
         float3 rr=reflect(d,n);
-        float aperture=isGlass?(quality==3?.004:quality==2?.007:.012):(quality==3?.012:quality==2?.019:.032);
-        uint nRefl=quality==3?2u:1u;
+        // Razor-sharp mirror reflection on glass panes, subtly softer on matte/glossy solids.
+        float aperture=isGlass?(quality==3?.0012:quality==2?.0025:.0055):(quality==3?.010:quality==2?.017:.028);
+        uint nRefl=(quality==3&&!isGlass)?2u:1u;
         float3 sumR=0;
         [loop] for(uint s=0;s<nRefl;s++) {
-            float3 l=disk(seq(ix+0x87355u+s*0x632beu,f),rr,aperture);
-            sumR+=reflectScene(o,l,reflMaxDist,quality);
+            float3 l=aperture<.002?rr:disk(seq(ix+0x87355u+s*0x632beu,f),rr,aperture);
+            bool ha=false;
+            sumR+=reflectScene(o,l,reflMaxDist,quality,ha);
+            hitActor=hitActor||ha;
         }
         refl=sumR/float(nRefl);
     }
@@ -144,12 +164,14 @@ void Trace(uint3 id:SV_DispatchThreadID) {
             Sample9 h=history[pt.y*uint(grid.z)+pt.x];
             float dz=abs(h.light.z-lastZ);
             float agreement=dot(n,decode(asuint(h.spec.w)));
-            if(h.light.w>0 && dz<.024+lastZ*.012 && agreement>.925) {
-                float maxHist=quality==3?18.:quality==2?15.:12.;
+            if(h.light.w>0 && dz<.024+lastZ*.012 && agreement>.93) {
+                float maxHist=quality==3?16.:quality==2?14.:11.;
                 float count=min(maxHist,h.light.w+1);
                 float w=1-1/count;
                 outp.light.xy=lerp(outp.light.xy,h.light.xy,w);
-                if(dot(refl,refl)>.000003)outp.spec.rgb=lerp(refl,h.spec.rgb,min(.84,w));
+                // Keep live player and glass reflections ultra-responsive (no ghosting!).
+                float specW=hitActor?.12:(isGlass?min(.45,w):min(.78,w));
+                if(dot(refl,refl)>.000003)outp.spec.rgb=lerp(refl,h.spec.rgb,specW);
                 outp.light.w=count;
             }
         }
@@ -161,20 +183,26 @@ void Filter(uint3 id:SV_DispatchThreadID) {
     if(any(id.xy>=uint2(grid.xy)))return;
     int2 u=id.xy; uint stride=uint(grid.z);
     Sample9 center=now[id.y*stride+id.x];
-    float2 v=center.light.xy; float3 spec=center.spec.rgb; float weight=1;
+    float2 v=center.light.xy; float3 spec=center.spec.rgb; float weight=1, specWeight=1;
     float z=center.light.z;
     if(center.light.w>.5){
         float3 n=decode(asuint(center.spec.w));
         float sigmaZ=.016+.012*z;
+        float centerLuma=dot(center.spec.rgb,float3(.299,.587,.114));
         [unroll]for(int y=-1;y<=1;y++) [unroll]for(int x=-1;x<=1;x++){
             if(x==0&&y==0)continue;
             int2 t=clamp(u+int2(x,y),int2(0,0),int2(grid.xy)-1);
             Sample9 s=now[t.y*stride+t.x];
-            float align=saturate(14.*(dot(n,decode(asuint(s.spec.w)))-.92));
+            float align=saturate(15.*(dot(n,decode(asuint(s.spec.w)))-.93));
             float w=saturate(1.-abs(s.light.z-z)/sigmaZ)*align*((x*y)==0?.8125:.49);
-            v+=s.light.xy*w;spec+=s.spec.rgb*w;weight+=w;
+            v+=s.light.xy*w;weight+=w;
+            // Edge-stop specular filtering on luminance jumps so player & building reflections stay crisp!
+            float sLuma=dot(s.spec.rgb,float3(.299,.587,.114));
+            float edge=exp(-abs(sLuma-centerLuma)*8.5);
+            float sw=w*edge*.35;
+            spec+=s.spec.rgb*sw;specWeight+=sw;
         }
     }
     output9[u]=float4(v/weight,z,saturate(center.light.w*.33));
-    output9[u+int2(stride,0)]=float4(spec/weight,1);
+    output9[u+int2(stride,0)]=float4(spec/specWeight,1);
 }
