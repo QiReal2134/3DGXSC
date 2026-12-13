@@ -1,0 +1,28 @@
+#pragma code_page(65001)
+101 ICON "build/campus.ico"
+1 VERSIONINFO
+FILEVERSION 9,0,0,0
+PRODUCTVERSION 9,0,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS 0x40004L
+FILETYPE 1
+FILESUBTYPE 0
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "080404B0"
+  BEGIN
+   VALUE "FileDescription", "高新三初 · 校园漫游 09"
+   VALUE "ProductName", "高新三初 · 校园漫游"
+   VALUE "FileVersion", "9.0.0"
+   VALUE "ProductVersion", "9.0.0"
+   VALUE "InternalName", "GXSC-Player-09"
+   VALUE "OriginalFilename", "GXSC-Player-09.exe"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0804, 1200
+ END
+END
