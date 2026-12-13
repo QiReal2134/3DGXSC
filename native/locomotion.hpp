@@ -5,8 +5,38 @@
 // Right-handed campus coordinates, metres, +Y up. Requires the host's V3 and
 // double-sided ray7(room, origin, unitDirection, far, near) before this header.
 namespace walk7 {
+// Independent damped secondary motion for the jacket hem, sleeves and trouser legs.
+// Integrated on the walker's fixed substeps. Air drag / footfalls drive cloth, not rigid parts.
+struct ClothResponse {
+    struct Spring {
+        float x=0,v=0;
+        void step(float goal,float dt,float rate,float damping) {
+            v+=dt*(rate*rate*(goal-x)-2*damping*rate*v);
+            x+=dt*v;
+        }
+    };
+    Spring hem,cuff,knee;
+    void tick(float dt,float speed,float stride,float vy){
+        const float f=std::min(1.f,speed/5.85f);
+        const float pulse=std::sin(stride),vertical=std::clamp(vy/6.f,-1.f,1.f);
+        hem.step(f*(.65f+.35f*std::cos(2*stride))-.55f*vertical,dt,16.f,.58f);
+        cuff.step(f*pulse+.24f*vertical,dt,24.f,.51f);
+        knee.step(f*std::cos(stride)-.17f*vertical,dt,31.f,.79f);
+    }
+};
 struct Body {
-    static constexpr int destinations=22;
+    static constexpr int destinations=45;
+    static constexpr int avatarCount=3;
+    int avatar=0;
+    ClothResponse cloth{};
+    void cycleAvatar(){ avatar=(avatar+1)%avatarCount; }
+    const wchar_t* avatarName()const{
+        switch(avatar){
+        case 1:return L"葵";
+        case 2:return L"GPT v3";
+        default:return L"原版校服";
+        }
+    }
     int active=13, room=0, score=0;
     float yaw=-1.57079633f, tilt=.035f, viewH=5.493f, zoom=6.3f, heading=0.f, speed=0.f, stride=0.f;
     bool grounded=true, first=true, nearBall=false;
@@ -81,7 +111,7 @@ struct Body {
             {{84.6f,.174f,41},pi/2,-.145f,0}, {{53,.32f,-37},1.51f,-.068f,0},
             {{-7,5.46f,-31},1.54f,-.03f,0}, {world(7.5f,10,20.89f,true),fieldAngle,.104f,0},
             {world(-7.7f,13,5.491f,true),0,-.035f,0}, {world(8.11f,28.05f,-3.95f),fieldAngle,.038f,0},
-            {world(9,21.9f,.236f,true),.93f,.06f,0}, {{31,.588f,-55.4f},0,.024f,0},
+            {world(9,21.9f,.236f,true),.93f,.06f,0}, {{35.01f,.588f,-58.72f},2.41552f,-.1383f,0},
             {{58.39f,.258f,12.9f},0,.05f,0}, {{17.24f,5.493f,-19.37f},-pi/2,.035f,0},
             {world(9,-32),.25f,-.125f,0},
             {world(22.3f,-19,.236f),1.74f,.06f,0},
@@ -90,7 +120,10 @@ struct Body {
             {{40.5f,5.485f,-58.25f},1.558f,.014f,0},
             {{47.993f,5.485f,-57.66f},0,-.048f,0},
             {{25.43f,5.485f,34.3f},pi/2,-.044f,0},
-            {world(32.01f,16,.15f),fieldAngle+pi/2,-.046f,0}
+            {world(32.01f,16,.15f),fieldAngle+pi/2,-.046f,0},
+            {{7.38f,.15f,34.22f},-0.454995f,.067f,0}, // garden bridge
+            {world(-31.287f,-9.60f,-3.95f),fieldAngle+1.025f,-.142f,0},
+#include "extra_stops.inc"
         };
         static_assert(sizeof(places)/sizeof(places[0])==destinations);
         active=(i>=0&&i<destinations)?i:13;
@@ -98,7 +131,7 @@ struct Body {
         const float h=groundAt(feet);
         if(std::fabs(h-feet.y)<.48f)feet.y=h;
         yaw=heading=p.a;tilt=p.t;viewH=feet.y;lagDist=zoom;
-        stop();stride=vy=0.f;grounded=true;grace=.085f;landDip=landSpeed=airBlend=0;
+        stop();cloth={};stride=vy=0.f;grounded=true;grace=.085f;landDip=landSpeed=airBlend=0;
         if(active==0)resetBall();else ballPrompt();
     }
     void kick(){
@@ -239,6 +272,7 @@ struct Body {
         landDip=limit7(landDip+landSpeed*dt,-.075f,.025f);
         viewH=grounded?approach(viewH,feet.y,20.f,dt):feet.y;
         if(std::fabs(viewH-feet.y)<.0001f)viewH=feet.y;
+        cloth.tick(dt,speed,stride,vy);
         simulateBall(dt);
     }
     void step(float dt,float right,float forward,bool run,bool jump){

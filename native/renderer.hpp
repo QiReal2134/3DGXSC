@@ -335,15 +335,15 @@ struct Renderer7:GPU7{
    POINT pt{};GetCursorPos(&pt);ScreenToClient(c.hwnd,&pt);
    hover=forcedHover!=-2?forcedHover:(c.focus>=0?c.focus:c.hit(pt.x,pt.y));
   }
-  const auto zone=place8(c.fly?c.eye-V3(0,walk7::Body::eye,0):c.p.feet);
+  const auto zone=place8(c.fly?c.eye-V3(0,walk7::Body::eye,0):c.p.feet,c.yaw);
   double now=seconds7();
   if(now>statsAt){
    statsScale=int(budget.scale*100+.5f);statsMemory=int(budget.usage);statsMs=int(budget.average*10+.5f);
    statsSpeed=int(len(c.drone.velocity)*10+.5f);statsHeight=int(std::lround(c.eye.y));statsAt=now+.40;
   }
   std::array<int,32> key={zone.id,c.menu,c.hud,c.locked,c.fly,!c.p.first,c.p.nearBall&&!c.fly,c.p.score,c.stats?fps:-1,hover,
-   c.guiding,c.navigate,guide.left,guide.clock,guide.level,c.page,c.sky.weather,c.sky.clock(),c.sky.cycle,usedRays,c.sky.adaptive,c.sky.cap,
-   c.stats?statsScale:0,c.stats?statsMemory:0,c.stats?statsMs:0,c.notice>0,c.arrived>0,c.fly?statsHeight:0,c.fly?statsSpeed:0,int(W),int(H),c.rtAvailable};
+   c.guiding,c.navigate,guide.left,guide.clock,guide.level,c.page+4*c.category,c.sky.weather,c.sky.clock(),c.sky.cycle,usedRays,c.sky.adaptive,c.sky.cap,
+   c.stats?statsScale:0,c.stats?statsMemory:0,c.stats?statsMs:0,(c.notice>0)+2*c.p.avatar+8*(c.avatarNotice>0),c.arrived>0,c.fly?statsHeight:0,c.fly?statsSpeed:0,int(W),int(H),c.rtAvailable};
   if(!c.hud&&!c.menu&&!c.stats){key={};key[0]=-442;}
   if(key==lastUI)return;
   // During play all changing HUD elements fit in two narrow bands. Avoid

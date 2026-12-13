@@ -7,33 +7,38 @@ struct Control7 {
     walk7::Body p;
     Sky9 sky;
     Flight9 drone;
-    int page=0,focus=-1,navigate=-1;
+    int page=0,category=0,focus=-1,navigate=-1;
     bool guiding=false;
     bool scrub=false,rtAvailable=false;
-    float pendingX=0,pendingY=0,notice=0,arrived=5;
+    float pendingX=0,pendingY=0,notice=0,avatarNotice=0,arrived=5;
     float uiScale()const{return std::min(width/1600.f,height/900.f);}
-    int hit(int x,int y)const{auto q=gxpanel7::logical(x+.5f,y+.5f,float(width),float(height));return gxpanel7::hit(q.x,q.y,page);}
+    int hit(int x,int y)const{auto q=gxpanel7::logical(x+.5f,y+.5f,float(width),float(height));return gxpanel7::hit(q.x,q.y,page,category);}
     void timeline(int x){
-        auto box=gxpanel7::placeBox(32);float f=limit7((x/uiScale()-box.x)/box.w);
+        auto box=gxpanel7::placeBox(gxpanel7::slider);float f=limit7((x/uiScale()-box.x)/box.w);
         sky.setTime(std::min(1439.f,std::round(f*1440)));notice=3.f;
     }
     void adjustTime(int m){sky.setTime(sky.minutes+m);notice=3.f;}
     void selectWeather(int which){sky.set(which);notice=3.f;}
-    void changePage(int v){page=(v+3)%3;focus=-1;scrub=false;}
+    void changePage(int v){
+        if(scrub&&GetCapture()==hwnd)ReleaseCapture();
+        page=(v+3)%3;focus=-1;scrub=false;
+    }
+    void changeCategory(int v){category=(v+3)%3;focus=-1;}
     void action(int id){
-        if(id>=0&&id<22){choose(id);return;}
+        if(id>=0&&id<walk7::Body::destinations){choose(id);return;}
+        if(id>=index8::category&&id<index8::category+3){changeCategory(id-index8::category);return;}
+        if(id>=gxpanel7::tab&&id<gxpanel7::tab+3){changePage(id-gxpanel7::tab);return;}
+        if(id>=gxpanel7::preset&&id<gxpanel7::preset+3){selectWeather(id-gxpanel7::preset);return;}
         switch(id){
-            case 22:pause(false);break;
-            case 23:unlock();quit=true;break;
-            case 24:case 25:guiding=id==25;break;
-            case 26:case 27:case 28:changePage(id-26);break;
-            case 29:case 30:case 31:selectWeather(id-29);break;
-            case 33:adjustTime(-30);break;
-            case 34:adjustTime(30);break;
-            case 35:sky.cycle=!sky.cycle;break;
-            case 36:if(rtAvailable)sky.rt=!sky.rt;break;
-            case 37:sky.adaptive=!sky.adaptive;sky.forcedScale=1;break;
-            case 38:sky.cap=!sky.cap;break;
+            case index8::goOn:pause(false);break;
+            case index8::exitApp:unlock();quit=true;break;
+            case index8::teleport:case index8::guide:guiding=id==index8::guide;break;
+            case gxpanel7::earlier:adjustTime(-30);break;
+            case gxpanel7::later:adjustTime(30);break;
+            case gxpanel7::autoTime:sky.cycle=!sky.cycle;break;
+            case gxpanel7::trace:if(rtAvailable)sky.rt=!sky.rt;break;
+            case gxpanel7::adaptive:sky.adaptive=!sky.adaptive;sky.forcedScale=1;break;
+            case gxpanel7::frameCap:sky.cap=!sky.cap;break;
         }
     }
     HWND hwnd=nullptr;
@@ -164,8 +169,8 @@ struct Control7 {
         if(k>=VK_F5&&k<=VK_F7){selectWeather(k-VK_F5);return;}
         if(k=='P'){sky.cycle=!sky.cycle;notice=3;return;}
         if(k==VK_OEM_4||k==VK_OEM_6){adjustTime((k==VK_OEM_4?-1:1)*(down[VK_SHIFT]?5:30));return;}
-        if(k==VK_F8){action(36);notice=3;return;}
-        if(k==VK_F9){action(37);notice=3;return;}
+        if(k==VK_F8){action(gxpanel7::trace);notice=3;return;}
+        if(k==VK_F9){action(gxpanel7::adaptive);notice=3;return;}
         if(k==VK_F1){hud=!hud;return;}
         if(k==VK_F3){stats=!stats;return;}
         if(k>=VK_NUMPAD0&&k<=VK_NUMPAD9)k='0'+k-VK_NUMPAD0;
@@ -173,16 +178,19 @@ struct Control7 {
         if(k==VK_PRIOR||k==VK_NEXT){visit((p.active+(k==VK_PRIOR?walk7::Body::destinations-1:1))%walk7::Body::destinations);return;}
         if(menu){
             if(k==VK_TAB){changePage(page+(down[VK_SHIFT]?-1:1));return;}
-            if(k==VK_RETURN){action(focus<0?22:focus);return;}
+            if(page==0&&(k=='A'||k=='D')){changeCategory(category+(k=='A'?-1:1));return;}
+            if(k==VK_RETURN){action(focus<0?index8::goOn:focus);return;}
             if(page==1&&(k==VK_LEFT||k==VK_RIGHT)){adjustTime(k==VK_LEFT?-15:15);return;}
             if(page==0&&(k==VK_LEFT||k==VK_RIGHT||k==VK_UP||k==VK_DOWN)){
-                int idx=0;while(idx<22&&gxpanel7::order8[idx]!=focus)idx++;
-                int add=k==VK_UP?-1:k==VK_DOWN?1:11;
-                focus=gxpanel7::order8[idx==22?0:(idx+22+add)%22];
+                focus=gxpanel7::moveFocus(focus,category,(k==VK_RIGHT)-(k==VK_LEFT),(k==VK_DOWN)-(k==VK_UP));
             }
             return;
         }
         switch(k){
+            case 'J':
+                if(fly)freeCamera();
+                p.cycleAvatar();p.first=false;p.lagDist=p.zoom;filterView(0);
+                avatarNotice=2.f;break;
             case 'G':freeCamera();notice=3;break;
             case 'Y':highView();break;
             case 'X':if(fly)drone.stop();break;
@@ -200,7 +208,7 @@ struct Control7 {
         if(menu){
             if(x<0||y<0||x>=width||y>=height)return;
             int id=hit(x,y);focus=-1;
-            if(id==32){scrub=true;if(!hidden)SetCapture(hwnd);timeline(x);}
+            if(id==gxpanel7::slider){scrub=true;if(!hidden)SetCapture(hwnd);timeline(x);}
             else action(id);
         }else if(!locked)lock();
         else if(!fly)p.kick();
@@ -280,7 +288,7 @@ struct Control7 {
     void open(bool hide){
         hidden=hide;fullscreen=!hidden;quit=false;menu=false;
         HINSTANCE instance=GetModuleHandleW(nullptr);
-        const wchar_t* name=L"GXSC09.Native.Viewport";
+        const wchar_t* name=L"GXSC10.Native.Viewport";
         WNDCLASSEXW wc{};wc.cbSize=sizeof wc;wc.style=CS_HREDRAW|CS_VREDRAW;
         wc.lpfnWndProc=&Control7::proc;wc.hInstance=instance;
         wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=name;
@@ -299,7 +307,7 @@ struct Control7 {
         windowed.left=mi.rcWork.left+(w-ww)/2;windowed.top=mi.rcWork.top+(h-wh)/2;
         windowed.right=windowed.left+ww;windowed.bottom=windowed.top+wh;
         RECT r=hidden?RECT{0,0,1280,720}:mi.rcMonitor;
-        hwnd=CreateWindowExW(0,name,L"高新三初 · 校园漫游 09",WS_POPUP,
+        hwnd=CreateWindowExW(0,name,L"高新三初 · 校园漫游 10",WS_POPUP,
               r.left,r.top,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,this);
         if(!hwnd)throw std::runtime_error("Cannot create campus window");
         measure();p.first=true;visit(13);
@@ -319,7 +327,7 @@ struct Control7 {
         if(quit||!hwnd)return;
         dt=limit7(dt,0.f,.10f);
         if(!minimized)sky.tick(dt,menu);
-        if(!menu){notice=std::max(0.f,notice-dt);arrived=std::max(0.f,arrived-dt);}
+        if(!menu){notice=std::max(0.f,notice-dt);avatarNotice=std::max(0.f,avatarNotice-dt);arrived=std::max(0.f,arrived-dt);}
         if(!menu&&!minimized){
             if(locked&&!raw){
                 POINT here{},center=middle();

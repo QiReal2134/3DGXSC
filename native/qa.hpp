@@ -82,22 +82,36 @@ inline void qa8(Renderer7 &r,Control7 &c,fs::path folder,int count,const fs::pat
    focus("39-stair6-below",F(10,-32),F(24,-32,1.44f));
    focus("40-balcony",{44.215f,7.076f,13.07f},{20,-2,3.4f});
    focus("41-garden",{-1.48f,1.74f,9.f},{13.43f,-3.23f,9.f});
-   for(int i=0;i<26;i++){
-    auto a=gxpanel7::placeBox(i);
-    float u=(a.x+.5f*a.w)/1600.f,v=(a.y+.5f*a.h)/900.f;
-    if(pick7(u,v)!=i)throw std::runtime_error("Menu hit test failed");
-    if(i<B::destinations){
-     c.pause(true);c.click(int(c.width*u),int(c.height*v));
-     if(c.menu||c.p.active!=i||c.p.room!=0)throw std::runtime_error("Menu selection failed");
-     std::cout<<"START "<<i<<" liveRegion="<<place8(c.p.feet).id<<" floor="<<c.p.feet.y<<"\n";
+   {
+    using namespace gxpanel7;
+    std::array<bool,B::destinations> seen{};
+    int clicks=0;
+    for(int group=0;group<3;group++){
+     c.pause(true);c.changePage(0);c.action(index8::category+group);
+     save("map-"+std::to_string(group));
+     for(int col=0;col<columns(group);col++)for(int row=0;row<rows(group,col);row++){
+      int i=cell(group,col,row);
+      auto a=placeBox(i,group);
+      float x=a.x+.5f*a.w,y=a.y+.5f*a.h;
+      if(pick7(x/1600.f,y/900.f,group)!=i)throw std::runtime_error("Menu hit test failed");
+      float k=c.uiScale();
+      c.pause(true);c.click(int(x*k),int(y*k+.5f*(c.height-900*k)));
+      if(c.menu||c.p.active!=i||c.p.room!=0||!c.p.safe(c.p.feet))throw std::runtime_error("Invalid arrival");
+      int region=place8(c.p.feet,c.p.yaw).id;
+      std::cout<<"START "<<i<<" group="<<group<<" liveRegion="<<region<<" floor="<<c.p.feet.y<<"\n";
+      if(region!=index8::locations[i])throw std::runtime_error("Destination zone mismatch: "+std::to_string(i));
+      seen.at(i)=true;clicks++;
+     }
     }
+    if(std::count(seen.begin(),seen.end(),true)!=B::destinations)throw std::runtime_error("Missing destination");
+    std::cout<<"PASS "<<B::destinations<<" unique destinations from "<<clicks<<" map entries across three categories\n";
+    c.changeCategory(0);
    }
-   std::cout<<"PASS 22 clickable destinations, 2 mode tabs + continue/quit hit tests\n";
    c.visit(13);c.hud=true;
    {
     V3 old=c.p.feet;
-    auto click=[&](int id){auto q=gxpanel7::placeBox(id);c.click(int((q.x+.5f*q.w)*c.width/1600),int((q.y+.5f*q.h)*c.height/900));};
-    c.pause(true);click(25);save("42-path-menu",9);click(9);
+    auto click=[&](int id){auto q=gxpanel7::placeBox(id,c.category);float k=c.uiScale();c.click(int((q.x+.5f*q.w)*k),int((q.y+.5f*q.h)*k+.5f*(c.height-900*k)));};
+    c.pause(true);click(index8::guide);save("42-path-menu",9);click(9);
     if(c.navigate!=9||c.menu||len(c.p.feet-old)>.001f||c.p.active!=13)throw std::runtime_error("Guidance must not teleport");
     save("43-path");if(r.guide.left<12||r.guide.trail.empty())throw std::runtime_error("No route from the classroom");
     std::cout<<"PASS route to pool starts on classroom floor; estimate "<<r.guide.left<<" m\n";
