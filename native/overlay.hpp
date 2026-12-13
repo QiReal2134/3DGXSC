@@ -260,18 +260,25 @@ struct Pen7 {
   }
   disk(q,y,c.scrub||hover==slider?7.8f:5.8f,mint);
   struct Setting{const wchar_t* name;const wchar_t* key;bool on;};
-  Setting values[]={{L"自动昼夜",L"P",c.sky.cycle},{L"混合光追",L"F8",used},{L"动态分辨率",L"F9",c.sky.adaptive},{L"锁定 60 帧",L"",c.sky.cap}};
+  Setting values[]={{L"自动昼夜",L"P",c.sky.cycle},{L"光追质量",L"F8",used},{L"动态分辨率",L"F9",c.sky.adaptive},{L"锁定 60 帧",L"",c.sky.cap}};
   for(int i=0;i<4;i++){
    auto a=placeBox(autoTime+i);auto& v=values[i];bool hot=hover==autoTime+i;
    if(hot)fade(a.x,a.y,a.w,a.h,0x1ccee4dc,0x03cee4dc);
    label(v.name,a.x+4,a.y-1,208,a.h,19,hot?mint:ink);
    label(v.key,a.x+221,a.y-1,56,a.h,15,quiet,false,0,true);
    bool enabled=i!=1||c.rtAvailable;
-   const wchar_t* status=!enabled?L"不可用":v.on?L"开启":(i==1&&c.sky.rt?L"显存保护":L"关闭");
+   const wchar_t* status=!enabled?L"不可用":(i==1?(used?c.sky.rtName():(c.sky.rt?L"显存保护":L"关闭")):(v.on?L"开启":L"关闭"));
    label(status,a.x+327,a.y-1,167,a.h,17,v.on?mint:soft,false,2);
    float u=a.x+a.w-34,y1=a.y+a.h*.5f;
-   line(u-13,y1,u+13,y1,v.on?0xaff4cd7c:0x63899b9b,3.5f);
-   disk(u+(v.on?13.f:-13.f),y1,6.7f,v.on?mint:quiet);
+   if(i==1){
+    for(int s=0;s<3;s++){
+     bool lit=used&&c.sky.rtQuality>s;
+     box(u-20.f+s*15.f,y1-6.f,10.f,12.f,lit?mint:0x44899b9b,2.5f);
+    }
+   }else{
+    line(u-13,y1,u+13,y1,v.on?0xaff4cd7c:0x63899b9b,3.5f);
+    disk(u+(v.on?13.f:-13.f),y1,6.7f,v.on?mint:quiet);
+   }
    if(i<3)line(a.x+3,a.y+a.h,a.x+a.w,a.y+a.h,0x28b5c2bf,1.f);
   }
  }
@@ -343,7 +350,8 @@ struct Pen7 {
    auto t=std::wstring(L"当前角色    ")+c.p.avatarName();
    shadowLabel(t.c_str(),42,top+63,490,35,17.f,mint,true);
   }else if(c.notice>0){
-   std::wstring t=std::wstring(weatherName(c.sky.weather))+(c.sky.cycle?L"    时间流逝":L"")+(used?L"    DXR":L"    光栅")+(c.sky.adaptive?L"    动态分辨率":L"");
+   std::wstring rtTag=used?(std::wstring(L"    光追:")+c.sky.rtName()):L"    光栅";
+   std::wstring t=std::wstring(weatherName(c.sky.weather))+(c.sky.cycle?L"    时间流逝":L"")+rtTag+(c.sky.adaptive?L"    动态分辨率":L"");
    shadowLabel(t.c_str(),42,top+63,490,35,16.f,ink);
   }
   if(c.locked&&!c.menu&&!c.fly){
@@ -402,7 +410,8 @@ inline void overlay9(unsigned* pixels,int tw,int th,int W,int H,const Control7&c
  else if(c.hud)p.hudScreen(c,active,left,clock,level,used,alt,speed,w,h);
  if(fps>=0){
   float y=(900-h)*.5f;
-  wchar_t msg[184];std::swprintf(msg,184,L"%d FPS     %.1f ms     %d%%     %d MiB     %ls",fps,ms*.1f,scale,memory,used?L"DXR":L"RASTER");
+  const wchar_t* mode=used?(c.sky.rtQuality==3?L"DXR ULTRA":c.sky.rtQuality==2?L"DXR HIGH":L"DXR STD"):L"RASTER";
+  wchar_t msg[184];std::swprintf(msg,184,L"%d FPS     %.1f ms     %d%%     %d MiB     %ls",fps,ms*.1f,scale,memory,mode);
   p.shadowLabel(msg,w-568,y+25,526,44,17.5f,gxpanel7::ink,true,2,true);
  }
  g.Flush(FlushIntentionSync);

@@ -36,7 +36,7 @@ struct Control7 {
             case gxpanel7::earlier:adjustTime(-30);break;
             case gxpanel7::later:adjustTime(30);break;
             case gxpanel7::autoTime:sky.cycle=!sky.cycle;break;
-            case gxpanel7::trace:if(rtAvailable)sky.rt=!sky.rt;break;
+            case gxpanel7::trace:if(rtAvailable)sky.cycleRT();break;
             case gxpanel7::adaptive:sky.adaptive=!sky.adaptive;sky.forcedScale=1;break;
             case gxpanel7::frameCap:sky.cap=!sky.cap;break;
         }

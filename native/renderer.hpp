@@ -88,6 +88,10 @@ struct Renderer7:GPU7{
    lamps.collect(m,v);
    if(m.has(2097152u))wallMirrors.push_back(piece.b);
    piece.base=texture(m.albedo,true);piece.norm=texture(m.normal,false);
+   // Make campus teaching-building glass semi-translucent with crisp reflections.
+   if(m.has(GLASS)&&!m.has(CITY7)&&!m.is("solarCell")&&!m.has(BLEND)){
+    m.alpha=.36f;m.rough=std::min(m.rough,.11f);m.flags|=BLEND;
+   }
    Surface7 surf{{m.color,m.rough},{m.metal,m.alpha,m.cutoff,m.emission},{m.nscale,m.spec,0,float(m.flags)}};
    piece.cb=newBuffer(sizeof(surf),D3D11_BIND_CONSTANT_BUFFER,&surf);
    triangles+=m.nt;
@@ -120,7 +124,7 @@ struct Renderer7:GPU7{
   // merged index stream replaces several thousand state changes per sun step.
   vector<u32> unified;unified.reserve(idx.size()*3);
   for(const auto& o:s.pieces){
-   if(o.m.has(NO_SHADOW|LEAF|NET|BLEND|CITY7|WATER|PAINT))continue;
+   if(o.m.has(NO_SHADOW|LEAF|NET|BLEND|CITY7|WATER|PAINT)||(o.m.has(GLASS)&&!o.m.is("solarCell")))continue;
    auto tri=idx.data()+o.start/3;
    for(u32 k=0;k<o.m.nt;k++){
     auto f=tri[k];f.a+=o.offset;f.b+=o.offset;f.c+=o.offset;
@@ -204,7 +208,7 @@ struct Renderer7:GPU7{
   v.person={c.p.feet,(!c.p.first&&c.p.lagDist>.92f)?1.f:0.f};v.ball={c.p.ball,c.p.room?0.f:1.f};
   v.probe={probeAt,0};v.modes={0,probeOK?1.f:0.f,aa>1?1.f:0.f,where.reflection> -99.f&&c.eye.y>where.reflection+.055f?1.f:0.f};
   v.plane={0,1,0,v.sunU.w};
-  float closest=6.16f;
+  float closest=10.5f;
   for(const auto&wall:wallMirrors){
    V3 mid=wall.center(),delta=c.eye-mid;
    if(std::abs(delta.y)>1.94f||!v.sees(wall))continue;
@@ -373,8 +377,8 @@ struct Renderer7:GPU7{
    statsSpeed=int(len(c.drone.velocity)*10+.5f);statsHeight=int(std::lround(c.eye.y));statsAt=now+.40;
   }
   std::array<int,32> key={zone.id,c.menu,c.hud,c.locked,c.fly,!c.p.first,c.p.nearBall&&!c.fly,c.p.score,c.stats?fps:-1,hover,
-   c.guiding,c.navigate,guide.left,guide.clock,guide.level,c.page+4*c.category,c.sky.weather,c.sky.clock(),c.sky.cycle,usedRays,c.sky.adaptive,c.sky.cap,
-   c.stats?statsScale:0,c.stats?statsMemory:0,c.stats?statsMs:0,(c.notice>0)+2*c.p.avatar+8*(c.avatarNotice>0),c.arrived>0,c.fly?statsHeight:0,c.fly?statsSpeed:0,int(W),int(H),c.rtAvailable};
+   c.guiding,c.navigate,guide.left,guide.clock,guide.level,c.page+4*c.category,c.sky.weather,c.sky.clock(),c.sky.cycle,usedRays?c.sky.rtQuality:0,c.sky.adaptive,c.sky.cap,
+   c.stats?statsScale:0,c.stats?statsMemory:0,c.stats?statsMs:0,(c.notice>0)+2*c.p.avatar+8*(c.avatarNotice>0),c.arrived>0,c.fly?statsHeight:0,c.fly?statsSpeed:0,int(W),int(H),c.rtAvailable?(1+c.sky.rtQuality):0};
   if(!c.hud&&!c.menu&&!c.stats){key={};key[0]=-442;}
   if(key==lastUI)return;
   // During play all changing HUD elements fit in two narrow bands. Avoid
@@ -407,13 +411,15 @@ struct Renderer7:GPU7{
   if(!probeOK){probe(v);v.modes.y=1;}
   RayBridge9::Slot* slot=nullptr;
   traced.Reset();usedRays=false;
-  if(rays&&c.sky.rt&&!budget.pressure){
+  if(rays&&c.sky.rt&&c.sky.rtQuality>0&&!budget.pressure){
    // Secondary visibility and reflections are independent of the full-size
    // MSAA raster pass and run while planar reflections are being rendered.
-   float density=budget.scale<.76f?.225f:budget.scale<.91f?.2666667f:.30f;
+   int rq=c.sky.rtQuality;
+   float baseDensity=rq==3?.50f:rq==2?.40f:.30f;
+   float density=budget.scale<.76f?baseDensity*.78f:budget.scale<.91f?baseDensity*.90f:baseDensity;
    rayWidth=std::clamp(u32(backW*density+.5f),2u,RayBridge9::maxW);
    rayHeight=std::clamp(u32(backH*density+.5f),2u,RayBridge9::maxH);
-   RayFrame9 params{};params.eye=v.eye;params.right=v.right;params.up=v.up;params.forward=v.fwd;
+   RayFrame9 params{};params.eye={v.eye.xyz(),float(rq)};params.right=v.right;params.up=v.up;params.forward=v.fwd;
    params.sun={v.sun.xyz(),.0107f+.031f*v.ambient.w};
    params.direct={v.solar.xyz(),v.climate.x};params.ambient={v.ambient.xyz(),v.climate.y};
    params.grid={float(rayWidth),float(rayHeight),0,v.eye.w};
@@ -446,7 +452,7 @@ struct Renderer7:GPU7{
   }
   if(slot){
    rays->acquire(*slot);traced=slot->view;
-   v.rayGrid={float(rayWidth),float(rayHeight),1,0};
+   v.rayGrid={float(rayWidth),float(rayHeight),float(c.sky.rtQuality),0};
   }
   pass(v,hdr.color,hdr.depth,iw,ih);
   if(slot){rays->release(*slot);traced.Reset();}

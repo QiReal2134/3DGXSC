@@ -1,7 +1,7 @@
-// Campus 09 | DXR 1.1 inline rays. Camera, geometry, distances in world metres.
-// One visibility ray per cell; no copied colour or screen-space depth as a ray target.
+// Campus 10 | DXR 1.1 inline rays with adjustable quality (1=Standard, 2=High, 3=Ultra),
+// opaque + glass dual-instance TLAS, multi-sample shadows/AO, and shadowed reflections.
 cbuffer Camera : register(b0) {
-    float4 eye, rightX, upY, forwardFrame;
+    float4 eye, rightX, upY, forwardFrame; // eye.w = quality (1..3)
     float4 sunDisk, directRain, ambientSnow;
     float4 priorEye, priorRight, priorUp, priorForward;
     float4 grid; // active width, height, row stride, indoor
@@ -10,7 +10,7 @@ RaytracingAccelerationStructure campus : register(t0);
 StructuredBuffer<uint2> attributes : register(t1);
 struct Sample9 {
     float4 light; // sun visibility, AO visibility, forward depth, history count
-    float4 spec;  // simplified reflected radiance + packed normal bits
+    float4 spec;  // reflected radiance + packed normal bits
 };
 RWStructuredBuffer<Sample9> now : register(u0);
 RWStructuredBuffer<Sample9> history : register(u1);
@@ -41,65 +41,97 @@ float3 hemisphere(float2 u,float3 n) {
     float3 t,b;basis(n,t,b);float si,co;sincos(u.y*6.2831853,si,co);
     return n*sqrt(saturate(1-u.x))+sqrt(u.x)*(co*t+si*b);
 }
+// Opaque mask 0x01 only: sunlight and sky AO pass through campus glass windows.
 float occluder(float3 o,float3 d,float farZ) {
     RayDesc r={o,.002,d,farZ};
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
-    q.TraceRayInline(campus,0,255,r);q.Proceed();
+    q.TraceRayInline(campus,0,0x01,r);q.Proceed();
     return q.CommittedStatus()==COMMITTED_TRIANGLE_HIT?q.CommittedRayT():farZ+1;
 }
-float3 reflectScene(float3 origin,float3 dir) {
-    RayDesc r={origin,.009,dir,102.};
+float3 reflectScene(float3 origin,float3 dir,float maxDist,uint quality) {
+    RayDesc r={origin,.009,dir,maxDist};
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
-    q.TraceRayInline(campus,0,255,r);q.Proceed();
+    q.TraceRayInline(campus,0,0x01,r);q.Proceed();
     if(q.CommittedStatus()==COMMITTED_TRIANGLE_HIT) {
-        uint2 m=attributes[q.CommittedPrimitiveIndex()];
+        uint idx=q.CommittedInstanceID()+q.CommittedPrimitiveIndex();
+        uint2 m=attributes[idx];
         float3 n=decode(m.x);
         if(dot(n,dir)>0)n=-n;
+        float3 hitP=origin+dir*q.CommittedRayT();
         float3 fill=ambientSnow.rgb*(.75+.25*n.y);
         if(m.y&0x40000000)fill+=float3(.34,.315,.28);
-        float3 lit=fill+.54*directRain.rgb*saturate(dot(n,sunDisk.xyz));
-        if(m.y&0x20000000)lit+=1.25;
+        float sunVis=1.;
+        float ndl=saturate(dot(n,sunDisk.xyz));
+        if(quality>=2 && ndl>.01 && directRain.x>.015) {
+            sunVis=occluder(hitP+n*.025,sunDisk.xyz,110.)>110.?1.:.12;
+        }
+        float3 lit=fill+.68*directRain.rgb*ndl*sunVis;
+        if(m.y&0x20000000)lit+=1.35;
         return rgb(m.y)*lit;
     }
-    float3 sky=ambientSnow.rgb*lerp(2.45,.93,saturate(dir.y));
-    return sky+directRain.rgb*pow(saturate(dot(dir,sunDisk.xyz)),128.)*.9;
+    float h=saturate(dir.y);
+    float3 sky=ambientSnow.rgb*lerp(2.55,.95,pow(h,.55));
+    return sky+directRain.rgb*pow(saturate(dot(dir,sunDisk.xyz)),96.)*1.15;
 }
 [numthreads(8,8,1)]
 void Trace(uint3 id:SV_DispatchThreadID) {
     if(any(id.xy>=uint2(grid.xy)))return;
     uint ix=id.y*uint(grid.z)+id.x, f=uint(forwardFrame.w);
+    uint quality=clamp(uint(round(eye.w)),1u,3u);
     float2 uv=(float2(id.xy)+.5)/grid.xy, xy=uv*float2(2,-2)+float2(-1,1);
     float3 d=normalize(forwardFrame.xyz+rightX.xyz*xy.x/rightX.w+upY.xyz*xy.y/upY.w);
-    RayDesc r={eye.xyz,.035,d,140.};
+    RayDesc r={eye.xyz,.035,d,165.};
     RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
-    q.TraceRayInline(campus,0,255,r);q.Proceed();
+    // Mask 0x03 hits both opaque campus (0x01) and campus glass panes (0x02).
+    q.TraceRayInline(campus,0,0x03,r);q.Proceed();
     Sample9 outp;
     outp.light=float4(1,1,500,0);outp.spec=0;
     if(q.CommittedStatus()!=COMMITTED_TRIANGLE_HIT){now[ix]=outp;return;}
     float distance=q.CommittedRayT(),z=dot(d,forwardFrame.xyz)*distance;
     float3 p=eye.xyz+d*distance;
-    uint2 m=attributes[q.CommittedPrimitiveIndex()];
+    uint attrIdx=q.CommittedInstanceID()+q.CommittedPrimitiveIndex();
+    uint2 m=attributes[attrIdx];
     float3 n=decode(m.x);
     if(dot(d,n)>0) {n=-n;m.x=(~m.x)&0x3fffffff;}
-    float3 o=p+n*(.0035+.000075*distance);
+    float3 o=p+n*(.004+.00008*distance);
+    bool isGlass=(m.y&0x08000000u)!=0;
     float vis=1,ao=1;
-    if(dot(n,sunDisk.xyz)>.005&&directRain.x>.012) {
-        float3 l=disk(seq(ix,f),sunDisk.xyz,sunDisk.w);
-        vis=occluder(o,l,156.)>156.?1.:0.;
-    }
-    if(distance<42.) {
-        float3 a=hemisphere(seq(ix+0x50123u,f),n);
-        float radius=lerp(1.18,.70,grid.w);
-        float h=occluder(o,a,radius);
-        ao=1.-saturate(1.-h/radius)*.82;
+    if(!isGlass) {
+        if(dot(n,sunDisk.xyz)>.005&&directRain.x>.012) {
+            uint nSun=quality;
+            float sumVis=0;
+            [loop] for(uint s=0;s<nSun;s++) {
+                float3 l=disk(seq(ix+s*0x9e377u,f),sunDisk.xyz,sunDisk.w);
+                sumVis+=occluder(o,l,160.)>160.?1.:0.;
+            }
+            vis=sumVis/float(nSun);
+        }
+        float aoMaxDist=quality==3?62.:quality==2?52.:42.;
+        if(distance<aoMaxDist) {
+            uint nAo=quality;
+            float radius=lerp(quality==3?1.85:quality==2?1.52:1.18,quality==3?1.05:.76,grid.w);
+            float sumAo=0;
+            [loop] for(uint s=0;s<nAo;s++) {
+                float3 a=hemisphere(seq(ix+0x50123u+s*0x7f4a7u,f),n);
+                float h=occluder(o,a,radius);
+                sumAo+=1.-saturate(1.-h/radius)*.84;
+            }
+            ao=sumAo/float(nAo);
+        }
     }
     float3 refl=0;
-    // Low roughness solids, metal, and exterior paving in rain. Water and
-    // transparent glazing retain planar / environment reflection passes.
-    if(distance<63. && ((m.y&0x80000000u)||((m.y&0x10000000u)&&directRain.w>.015&&n.y>.65))) {
+    float reflMaxDist=quality==3?145.:quality==2?110.:75.;
+    bool doRefl=isGlass || (distance<reflMaxDist && ((m.y&0x80000000u)||((m.y&0x10000000u)&&directRain.w>.015&&n.y>.65)));
+    if(doRefl && distance<reflMaxDist) {
         float3 rr=reflect(d,n);
-        float3 l=disk(seq(ix+0x87355u,f),rr,.032);
-        refl=reflectScene(o,l);
+        float aperture=isGlass?(quality==3?.004:quality==2?.007:.012):(quality==3?.012:quality==2?.019:.032);
+        uint nRefl=quality==3?2u:1u;
+        float3 sumR=0;
+        [loop] for(uint s=0;s<nRefl;s++) {
+            float3 l=disk(seq(ix+0x87355u+s*0x632beu,f),rr,aperture);
+            sumR+=reflectScene(o,l,reflMaxDist,quality);
+        }
+        refl=sumR/float(nRefl);
     }
     outp.light=float4(vis,ao,z,1);
     outp.spec=float4(refl,asfloat(m.x));
@@ -113,10 +145,11 @@ void Trace(uint3 id:SV_DispatchThreadID) {
             float dz=abs(h.light.z-lastZ);
             float agreement=dot(n,decode(asuint(h.spec.w)));
             if(h.light.w>0 && dz<.024+lastZ*.012 && agreement>.925) {
-                float count=min(14.,h.light.w+1);
+                float maxHist=quality==3?18.:quality==2?15.:12.;
+                float count=min(maxHist,h.light.w+1);
                 float w=1-1/count;
                 outp.light.xy=lerp(outp.light.xy,h.light.xy,w);
-                if(dot(refl,refl)>.000003)outp.spec.rgb=lerp(refl,h.spec.rgb,min(.81,w));
+                if(dot(refl,refl)>.000003)outp.spec.rgb=lerp(refl,h.spec.rgb,min(.84,w));
                 outp.light.w=count;
             }
         }
@@ -132,12 +165,12 @@ void Filter(uint3 id:SV_DispatchThreadID) {
     float z=center.light.z;
     if(center.light.w>.5){
         float3 n=decode(asuint(center.spec.w));
-        float sigmaZ=.018+.014*z;
+        float sigmaZ=.016+.012*z;
         [unroll]for(int y=-1;y<=1;y++) [unroll]for(int x=-1;x<=1;x++){
             if(x==0&&y==0)continue;
             int2 t=clamp(u+int2(x,y),int2(0,0),int2(grid.xy)-1);
             Sample9 s=now[t.y*stride+t.x];
-            float align=saturate(12.*(dot(n,decode(asuint(s.spec.w)))-.91));
+            float align=saturate(14.*(dot(n,decode(asuint(s.spec.w)))-.92));
             float w=saturate(1.-abs(s.light.z-z)/sigmaZ)*align*((x*y)==0?.8125:.49);
             v+=s.light.xy*w;spec+=s.spec.rgb*w;weight+=w;
         }

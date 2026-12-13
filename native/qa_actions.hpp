@@ -42,8 +42,11 @@ inline void actions9(Renderer7& r, Control7& c, const fs::path& dir){
   require(room>7.5f&&path<1.75f,"Indoor and outdoor precipitation mask");
  }
  if(r.rays){
-  require(r.usedRays,"DXR not active at start");tap(VK_F8);snap("raster",4);require(!r.usedRays&&!c.sky.rt,"F8 off");
-  tap(VK_F8);snap("hybrid",15);require(r.usedRays&&c.sky.rt,"F8 on");
+  require(r.usedRays&&c.sky.rtQuality==2,"DXR High not active at start");
+  tap(VK_F8);snap("hybrid-ultra",15);require(r.usedRays&&c.sky.rtQuality==3,"F8 ultra");
+  tap(VK_F8);snap("raster",4);require(!r.usedRays&&!c.sky.rt&&c.sky.rtQuality==0,"F8 off");
+  tap(VK_F8);snap("hybrid-std",12);require(r.usedRays&&c.sky.rtQuality==1,"F8 standard");
+  tap(VK_F8);snap("hybrid",15);require(r.usedRays&&c.sky.rtQuality==2,"F8 high");
  }else std::cout<<"Light is in raster compatibility mode\n";
  c.hud=true;tap('K');require(c.menu&&c.page==1,"K page");
  c.sky.adaptive=true;click(preset+1);frames(12);require(c.sky.rain>.1f&&c.sky.rain<.9f,"Rain blend");
@@ -59,7 +62,13 @@ inline void actions9(Renderer7& r, Control7& c, const fs::path& dir){
  click(autoTime);float frozen=c.sky.minutes;frames(120);require(c.sky.minutes==frozen,"Paused time advanced");
  click(adaptive);require(!c.sky.adaptive,"DRS option");tap(VK_F9);require(c.sky.adaptive,"DRS shortcut");
  click(frameCap);require(!c.sky.cap,"Unlock option");click(frameCap);require(c.sky.cap,"Lock option");
- if(c.rtAvailable){click(trace);require(!c.sky.rt,"Trace option off");click(trace);require(c.sky.rt,"Trace option on");}
+ if(c.rtAvailable){
+  int q0=c.sky.rtQuality;
+  click(trace);require(c.sky.rtQuality==(q0+1)%4,"Trace quality step 1");
+  click(trace);require(c.sky.rtQuality==(q0+2)%4,"Trace quality step 2");
+  click(trace);require(c.sky.rtQuality==(q0+3)%4,"Trace quality step 3");
+  click(trace);require(c.sky.rtQuality==q0,"Trace quality wrap");
+ }
  click(preset+2);frames(200);require(c.sky.snow==1&&c.sky.rain==0,"Snow transition");
  click(preset);frames(200);require(c.sky.snow==0&&c.sky.rain==0,"Clear transition");
  tap('H');require(c.menu&&c.page==2,"H page");snap("controls",3);

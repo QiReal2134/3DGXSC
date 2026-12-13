@@ -12,30 +12,37 @@ struct RayFrame9 {
 static_assert(sizeof(RayFrame9)==48*4);
 struct RayMesh9 {
  struct Attr {u32 normal,material;};
- vector<V3> positions;
- vector<Attr> attrs;
+ vector<V3> positions,glassPositions;
+ vector<Attr> attrs,glassAttrs;
  void append(const Material7&m,const GPUVertex7*v,const FaceIdx7*f){
-  if(m.has(GLASS|WATER|BLEND|LEAF|NET|PAINT)||m.is("sc8Letter"))return;
+  bool isGlass=m.has(GLASS)&&!m.has(CITY7)&&!m.is("solarCell");
+  if(!isGlass&&(m.has(WATER|BLEND|LEAF|NET|PAINT)||m.is("sc8Letter")))return;
   auto value=[](float c){return u32(255*std::sqrt(limit7(c))+.5f);};
   u32 mat=value(m.color.x)|(value(m.color.y)<<8)|(value(m.color.z)<<16);
-  if(m.metal>.33f||m.rough<.315f)mat|=0x80000000u;
-  if(m.has(INTERIOR8))mat|=0x40000000u;
-  if(m.has(LIT)&&m.emission>.02f)mat|=0x20000000u;
-  if(!m.has(INTERIOR8|LAWN|CITY7|CLOTH|CANOPY))mat|=0x10000000u;
+  if(isGlass){
+   mat|=0x08000000u|0x80000000u;
+  }else{
+   if(m.metal>.22f||m.rough<.46f||m.has(2097152u))mat|=0x80000000u;
+   if(m.has(INTERIOR8))mat|=0x40000000u;
+   if(m.has(LIT)&&m.emission>.02f)mat|=0x20000000u;
+   if(!m.has(INTERIOR8|LAWN|CITY7|CLOTH|CANOPY))mat|=0x10000000u;
+  }
   auto pack=[](float n){return u32(limit7(n*.5f+.5f)*1023.f+.5f);};
+  auto& dstPos=isGlass?glassPositions:positions;
+  auto& dstAttr=isGlass?glassAttrs:attrs;
   for(u32 j=0;j<m.nt;j++){
    auto t=f[j];V3 a=v[t.a].p,b=v[t.b].p,c=v[t.c].p,n=cross(b-a,c-a);
    float l=dot(n,n);if(l<.000000017f)continue; // sub-square-centimetre bevels stay raster only
    n=n/std::sqrt(l);u32 surface=mat;
-   if(m.has(INTERIOR8)&&std::abs(n.y)>.78f&&m.rough<.57f)surface|=0x80000000u;
-   attrs.push_back({pack(n.x)|(pack(n.y)<<10)|(pack(n.z)<<20),surface});
-   positions.push_back(a);positions.push_back(b);positions.push_back(c);
+   if(!isGlass&&m.has(INTERIOR8)&&std::abs(n.y)>.78f&&m.rough<.62f)surface|=0x80000000u;
+   dstAttr.push_back({pack(n.x)|(pack(n.y)<<10)|(pack(n.z)<<20),surface});
+   dstPos.push_back(a);dstPos.push_back(b);dstPos.push_back(c);
   }
  }
 };
 struct RayBridge9 {
  using Resource=ComPtr<ID3D12Resource>;
- static constexpr u32 maxW=640,maxH=360,slots=3;
+ static constexpr u32 maxW=960,maxH=540,slots=3;
  struct Slot {
   ComPtr<ID3D12CommandAllocator> alloc;
   Resource result;
@@ -53,7 +60,7 @@ struct RayBridge9 {
  ComPtr<ID3D12RootSignature> root;
  ComPtr<ID3D12DescriptorHeap> descriptors;
  ComPtr<ID3D12PipelineState> trace,filter;
- Resource blas,tlas,triAttrs,history[2];
+ Resource blas,glassBlas,tlas,triAttrs,history[2];
  HANDLE event=nullptr;
  UINT64 counter=0,seq=0;
  RayFrame9 last{};
@@ -99,19 +106,28 @@ struct RayBridge9 {
   check7(queue->Signal(produced.Get(),stamp),"DXR signal");
  }
  void accel(const RayMesh9& mesh){
-  ntri=mesh.attrs.size();
-  if(!ntri||ntri>6000000||mesh.positions.size()!=3*ntri)throw std::runtime_error("DXR geometry bounds");
-  const size_t aBytes=ntri*sizeof(RayMesh9::Attr),pBytes=ntri*3*sizeof(V3);
-  auto st=upload(mesh.attrs.data(),aBytes),pv=upload(mesh.positions.data(),pBytes);
+  const size_t nOpaque=mesh.attrs.size(),nGlass=mesh.glassAttrs.size();
+  ntri=nOpaque+nGlass;
+  if(!nOpaque||ntri>6000000||mesh.positions.size()!=3*nOpaque||mesh.glassPositions.size()!=3*nGlass)throw std::runtime_error("DXR geometry bounds");
+  vector<RayMesh9::Attr> allAttrs;allAttrs.reserve(ntri);
+  allAttrs.insert(allAttrs.end(),mesh.attrs.begin(),mesh.attrs.end());
+  allAttrs.insert(allAttrs.end(),mesh.glassAttrs.begin(),mesh.glassAttrs.end());
+  const size_t aBytes=ntri*sizeof(RayMesh9::Attr),pBytes=nOpaque*3*sizeof(V3);
+  auto st=upload(allAttrs.data(),aBytes),pv=upload(mesh.positions.data(),pBytes);
   auto verts=buffer(pBytes,D3D12_RESOURCE_STATE_COPY_DEST);
   triAttrs=buffer(aBytes,D3D12_RESOURCE_STATE_COPY_DEST);memory+=aBytes;
   list->CopyBufferRegion(verts.Get(),0,pv.Get(),0,pBytes);
   list->CopyBufferRegion(triAttrs.Get(),0,st.Get(),0,aBytes);
   barrier(verts,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   barrier(triAttrs,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-  D3D12_RAYTRACING_GEOMETRY_DESC geom{};geom.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
-  geom.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;geom.Triangles.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;
-  geom.Triangles.VertexCount=UINT(mesh.positions.size());geom.Triangles.VertexBuffer={verts->GetGPUVirtualAddress(),sizeof(V3)};
+  Resource gpv,gverts;
+  if(nGlass){
+   const size_t gpBytes=nGlass*3*sizeof(V3);
+   gpv=upload(mesh.glassPositions.data(),gpBytes);
+   gverts=buffer(gpBytes,D3D12_RESOURCE_STATE_COPY_DEST);
+   list->CopyBufferRegion(gverts.Get(),0,gpv.Get(),0,gpBytes);
+   barrier(gverts,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+  }
   auto buildAS=[&](Resource& dst,D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS in){
    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO sizes{};dev->GetRaytracingAccelerationStructurePrebuildInfo(&in,&sizes);
    if(!sizes.ResultDataMaxSizeInBytes||sizes.ResultDataMaxSizeInBytes>480ull*1024*1024||sizes.ScratchDataSizeInBytes>640ull*1024*1024)throw std::runtime_error("DXR AS budget exceeded");
@@ -121,14 +137,30 @@ struct RayBridge9 {
    b.ScratchAccelerationStructureData=scratch->GetGPUVirtualAddress();list->BuildRaytracingAccelerationStructure(&b,0,nullptr);uav(dst);
    memory+=sizes.ResultDataMaxSizeInBytes;return scratch;
   };
+  D3D12_RAYTRACING_GEOMETRY_DESC geom{};geom.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+  geom.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;geom.Triangles.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;
+  geom.Triangles.VertexCount=UINT(mesh.positions.size());geom.Triangles.VertexBuffer={verts->GetGPUVirtualAddress(),sizeof(V3)};
   D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS in{};
   in.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;in.Flags=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
   in.NumDescs=1;in.DescsLayout=D3D12_ELEMENTS_LAYOUT_ARRAY;in.pGeometryDescs=&geom;
   auto temp=buildAS(blas,in);
-  D3D12_RAYTRACING_INSTANCE_DESC instance{};instance.Transform[0][0]=instance.Transform[1][1]=instance.Transform[2][2]=1;
-  instance.InstanceMask=255;instance.AccelerationStructure=blas->GetGPUVirtualAddress();
-  auto inst=upload(&instance,sizeof(instance));
-  in.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;in.InstanceDescs=inst->GetGPUVirtualAddress();
+  Resource tempGlass;
+  D3D12_RAYTRACING_INSTANCE_DESC instances[2]{};
+  instances[0].Transform[0][0]=instances[0].Transform[1][1]=instances[0].Transform[2][2]=1;
+  instances[0].InstanceID=0;instances[0].InstanceMask=0x01;instances[0].AccelerationStructure=blas->GetGPUVirtualAddress();
+  UINT numInst=1;
+  if(nGlass){
+   D3D12_RAYTRACING_GEOMETRY_DESC ggeom{};ggeom.Type=D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+   ggeom.Flags=D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;ggeom.Triangles.VertexFormat=DXGI_FORMAT_R32G32B32_FLOAT;
+   ggeom.Triangles.VertexCount=UINT(mesh.glassPositions.size());ggeom.Triangles.VertexBuffer={gverts->GetGPUVirtualAddress(),sizeof(V3)};
+   D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS gin=in;gin.pGeometryDescs=&ggeom;
+   tempGlass=buildAS(glassBlas,gin);
+   instances[1].Transform[0][0]=instances[1].Transform[1][1]=instances[1].Transform[2][2]=1;
+   instances[1].InstanceID=UINT(nOpaque);instances[1].InstanceMask=0x02;instances[1].AccelerationStructure=glassBlas->GetGPUVirtualAddress();
+   numInst=2;
+  }
+  auto inst=upload(instances,numInst*sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
+  in.Type=D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;in.NumDescs=numInst;in.InstanceDescs=inst->GetGPUVirtualAddress();
   auto temp2=buildAS(tlas,in);
   close(++counter);waitCpu(counter);
  }
@@ -205,7 +237,7 @@ struct RayBridge9 {
    waitCpu(s.stamp);check7(queue->Wait(consumed.Get(),s.stamp),"DXR wait for recycled surface");
   }
   check7(s.alloc->Reset(),"DXR reset allocator");check7(list->Reset(s.alloc.Get(),trace.Get()),"DXR reset list");
-  bool keep=valid&&last.grid.x==v.grid.x&&last.grid.y==v.grid.y&&dot(last.forward.xyz(),v.forward.xyz())>.87f
+  bool keep=valid&&last.grid.x==v.grid.x&&last.grid.y==v.grid.y&&last.eye.w==v.eye.w&&dot(last.forward.xyz(),v.forward.xyz())>.87f
     &&len(last.eye.xyz()-v.eye.xyz())<2.1f&&dot(last.sun.xyz(),v.sun.xyz())>.99998f&&std::abs(last.direct.w-v.direct.w)<.13f;
   v.prevEye={last.eye.xyz(),keep?1.f:0.f};v.prevRight=last.right;v.prevUp=last.up;v.prevForward=last.forward;v.forward.w=float(seq%4096);
   v.grid.z=float(maxW);last=v;valid=true;

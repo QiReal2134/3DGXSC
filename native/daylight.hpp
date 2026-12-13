@@ -6,7 +6,11 @@ struct Sky9 {
  int weather=Clear;
  float minutes=9*60+20,rain=0,snow=0;
  bool cycle=false,rt=true,adaptive=true,cap=true;
+ int rtQuality=2; // 0=Off, 1=Standard, 2=High, 3=Ultra
  float forcedScale=1.f;
+ void setRT(int q){rtQuality=std::clamp(q,0,3);rt=rtQuality>0;}
+ void cycleRT(){setRT((rtQuality+1)%4);}
+ const wchar_t* rtName()const{return rtQuality==3?L"极致":rtQuality==2?L"高":rtQuality==1?L"标准":L"关闭";}
  int clock()const{return int(std::floor(minutes+.001f))%1440;}
  void setTime(float m){minutes=std::fmod(m,1440.f);if(minutes<0)minutes+=1440.f;}
  void set(int value,bool snap=false){

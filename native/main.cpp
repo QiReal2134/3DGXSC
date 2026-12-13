@@ -40,7 +40,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
  Gdiplus::GdiplusStartup(&token,&gsi,nullptr);
  wchar_t fn[32768]{};GetModuleFileNameW(nullptr,fn,32768);fs::path root=fs::path(fn).parent_path(),data=root/L"Campus.gxp",folder,views;
  int ac=0;wchar_t** av=CommandLineToArgvW(GetCommandLineW(),&ac);int count=0,start=13,bench=0,reference=0;bool journey=false,interact=false,hidden=false,disableRT=false,fixed=false,pace=false,uncap=false;u32 qw=1920,qh=1080;
- int first=0,scenes=16,warm=72,minutes=560,weather=0;float scale=1;
+ int first=0,scenes=16,warm=72,minutes=560,weather=0,rtQuality=2;float scale=1;
  for(int i=1;i<ac;i++){
   std::wstring k=av[i];
   if(k==L"--data"&&i+1<ac)data=av[++i];
@@ -52,7 +52,8 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
   else if(k==L"--reference"&&i+1<ac)reference=std::clamp(_wtoi(av[++i]),1,18000);
   else if(k==L"--count"&&i+1<ac)count=_wtoi(av[++i]);
   else if(k==L"--spot"&&i+1<ac)start=_wtoi(av[++i]);
-  else if(k==L"--raster")disableRT=true;
+  else if(k==L"--raster"){disableRT=true;rtQuality=0;}
+  else if(k==L"--rt"&&i+1<ac){rtQuality=std::clamp(_wtoi(av[++i]),0,3);if(rtQuality==0)disableRT=true;}
   else if(k==L"--pace")pace=true;
   else if(k==L"--uncapped")uncap=true;
   else if(k==L"--first"&&i+1<ac)first=_wtoi(av[++i]);
@@ -67,7 +68,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
  int code=0;
  try{
   std::cout.setf(std::ios::unitbuf);Control7 c;c.open(hidden);if(!hidden)startup7(c);
-  Renderer7 r;r.disableRT=disableRT;c.sky.rt=!disableRT;c.sky.cap=!uncap;c.sky.adaptive=!fixed;c.sky.forcedScale=scale;
+  Renderer7 r;r.disableRT=disableRT;c.sky.setRT(disableRT?0:rtQuality);c.sky.cap=!uncap;c.sky.adaptive=!fixed;c.sky.forcedScale=scale;
   c.sky.setTime(float(minutes));c.sky.set(weather,true);
   if(!hidden)r.loading=[&c](int state){startup7(c,state);};
   if(fs::exists(root/L"hide-parts.txt"))gpt10::readParts(root/L"hide-parts.txt");
