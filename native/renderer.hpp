@@ -17,12 +17,18 @@ struct Surface7{V4 baseRough,params,details;};
 struct Piece7{Material7 m{};Bounds7 b;u32 start=0,offset=0;Buf7 cb;SR7 base,norm;};
 struct Set7{Buf7 vb,ib;SR7 light;vector<Piece7> pieces;};
 inline vector<GPUVertex7> actorVerts;
+#include "avatar_materials.inc"
+static_assert(std::size(actorParams)==gpt10::pieceCount+1);
 inline void avatarEmit7(V3 p,V3 n,unsigned rgb){
  static auto lut=[](){std::array<float,256> l;for(int k=0;k<256;k++){float u=k/255.f;l[k]=u<=.04045f?u/12.92f:std::pow((u+.055f)/1.055f,2.4f);}return l;}();
  actorVerts.push_back({p,n,{lut[(rgb>>16)&255],lut[(rgb>>8)&255]},{lut[rgb&255],-1}});
 }
+inline void avatarEmitGPT10(V3 p,V3 n,unsigned rgb,V2 tex,unsigned part){
+ actorVerts.push_back({p,n,tex,{float(rgb),float(part)}});
+}
 struct Renderer7:GPU7{
- Buf7 viewCB,actors,actorCB;
+ Buf7 viewCB,actors,actorCB,materialCB;
+ SR7 weave[6];
  Set7 outside;
  std::function<void(int)> loading;
  Lamps9 lamps;
@@ -143,9 +149,27 @@ struct Renderer7:GPU7{
  void init(HWND hwnd,u32 w,u32 h,const fs::path& path){
   double t=seconds7();files.open(path);initDevice(hwnd,w,h);makeStates();makeFixed();resize(w,h);
   viewCB=newBuffer(sizeof(Camera7),D3D11_BIND_CONSTANT_BUFFER,nullptr,true);
-  actors=newBuffer(54000*sizeof(GPUVertex7),D3D11_BIND_VERTEX_BUFFER,nullptr,true);
+  actors=newBuffer(163840*sizeof(GPUVertex7),D3D11_BIND_VERTEX_BUFFER,nullptr,true);
   Surface7 actorSurf{{1,1,1,.677f},{0,1,0,0},{0,.31f,0,524288.f}};actorCB=newBuffer(sizeof(Surface7),D3D11_BIND_CONSTANT_BUFFER,&actorSurf);
-  panel.resize(uiW*uiH);actorVerts.reserve(54000);
+  materialCB=newBuffer(sizeof(actorParams),D3D11_BIND_CONSTANT_BUFFER,actorParams);
+  ctx->PSSetConstantBuffers(2,1,materialCB.GetAddressOf());
+  fs::path fabricDir=path.parent_path()/"fabric";
+  if(!fs::exists(fabricDir)&&fs::exists("fabric"))fabricDir="fabric";
+  if(!fs::exists(fabricDir)&&fs::exists("../fabric"))fabricDir="../fabric";
+  int map=0,loadedWeave=0;
+  for(string part:{"Jacket","Trousers"})for(string type:{"color","normal","rough"}){
+   string file=part+"."+type+".png";
+   std::ifstream in(fabricDir/file,std::ios::binary|std::ios::ate);
+   if(in&&in.tellg()>=24&&in.tellg()<=8388608){
+    vector<u8> pixels(size_t(in.tellg()));in.seekg(0);read7(in,pixels.data(),pixels.size());
+    weave[map++]=files.decode(dev.Get(),ctx.Get(),file,type=="color",true,std::move(pixels));
+    loadedWeave++;
+   }else{
+    weave[map++]=white;
+   }
+  }
+  std::cout<<"PBR avatars: 3 styles (Uniform / Aoi / GPT v3), "<<loadedWeave<<"/6 fabric maps loaded\n";
+  panel.resize(uiW*uiH);actorVerts.reserve(163840);
   if(loading)loading(1);
   load(outside,"campus");lamps.upload(dev.Get());
   if(loading)loading(3);
@@ -284,12 +308,19 @@ struct Renderer7:GPU7{
    for(auto o:cutouts)drawPiece(*o);
    ctx->OMSetBlendState(nullptr,nullptr,~0u);
   }
-  if(!isProbe&&actorCount){
+  if(!isProbe&&reflectionEnd){
    UINT stride=sizeof(GPUVertex7),offset=0;ctx->IASetVertexBuffers(0,1,actors.GetAddressOf(),&stride,&offset);
    ID3D11ShaderResourceView* a[]={white.Get(),white.Get()};ctx->PSSetShaderResources(0,2,a);
+   ID3D11ShaderResourceView* maps[6];for(int i=0;i<6;i++)maps[i]=weave[i].Get();
+   ctx->PSSetShaderResources(18,6,maps);
+   ctx->PSSetConstantBuffers(2,1,materialCB.GetAddressOf());
    ctx->VSSetConstantBuffers(1,1,actorCB.GetAddressOf());ctx->PSSetConstantBuffers(1,1,actorCB.GetAddressOf());
-   ctx->Draw(reflected?actorCount:guideEnd,0);
-   if(reflected&&reflectionEnd>guideEnd)ctx->Draw(reflectionEnd-guideEnd,guideEnd);
+   if(reflected){
+    if(actorCount)ctx->Draw(actorCount,0);
+    if(reflectionEnd>guideEnd)ctx->Draw(reflectionEnd-guideEnd,guideEnd);
+   }else if(guideEnd){
+    ctx->Draw(guideEnd,0);
+   }
    streams(s);
   }
   // Reverse Z: a sky triangle at depth zero shades only the empty samples.
@@ -392,7 +423,7 @@ struct Renderer7:GPU7{
    if(v.modes.w==1.f&&(std::abs(v.sunU.w-5.493f)<.0006f||std::abs(v.sunU.w-9.493f)<.0006f))v.modes.w=0;
   }else if(rays)rays->valid=false;
   guide.update(c.navigate,c.p,c.yaw,c.fly);
-  actorVerts.clear();makeAvatar7(c.p,avatarEmit7);actorCount=(u32)actorVerts.size();
+  actorVerts.clear();makeAvatar7(c.p,avatarEmit7,avatarEmitGPT10);actorCount=(u32)actorVerts.size();
   clocks.draw(v,c.sky.clock(),[](V3 p,V3 n,unsigned rgb){
    avatarEmit7(p,n,rgb);actorVerts.back().atlas.y=-2;
   });
@@ -401,10 +432,10 @@ struct Renderer7:GPU7{
   });
   guideEnd=(u32)actorVerts.size();
   if(v.modes.w>1.5f&&!c.fly&&v.person.w<.5f&&len(c.eye-c.p.feet)<2.68f){
-   auto walker=c.p;walker.heading=walker.yaw;kit7::Person reflected(walker,avatarEmit7);(void)reflected;
+   auto walker=c.p;walker.heading=walker.yaw;makePerson10(walker,avatarEmit7,avatarEmitGPT10);
   }
   reflectionEnd=(u32)actorVerts.size();
-  if(reflectionEnd>54000)throw std::runtime_error("Avatar buffer overflow");
+  if(reflectionEnd>163840)throw std::runtime_error("Avatar buffer overflow");
   if(reflectionEnd)update(actors,actorVerts.data(),reflectionEnd*sizeof(GPUVertex7));
   if(v.person.w>.5f&&actorCount)avatarShadow(v);
   if(v.modes.w>.5f){

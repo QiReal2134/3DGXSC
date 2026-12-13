@@ -9,6 +9,8 @@ cbuffer View:register(b0) {
 cbuffer Surface:register(b1) {
  float4 baseRough, params, details;
 }
+struct Fiber {float4 pbr;float4 mode;};
+cbuffer Wardrobe:register(b2){Fiber palette[25];}
 Texture2D albedo:register(t0);
 Texture2D normals:register(t1);
 Texture2D illumination:register(t2);
@@ -27,11 +29,17 @@ Texture2D<float2> contactTexture:register(t14);
 Texture2D<float4> raySurface:register(t15);
 Texture2D<float> roofDepth:register(t16);
 Texture2D<float4> lights:register(t17);
+Texture2D jerseyColor:register(t18);
+Texture2D jerseyNormal:register(t19);
+Texture2D jerseyRough:register(t20);
+Texture2D twillColor:register(t21);
+Texture2D twillNormal:register(t22);
+Texture2D twillRough:register(t23);
 SamplerState textile:register(s0);
 SamplerState linearClamp:register(s1);
 SamplerComparisonState sunSampler:register(s2);
 struct Vert {float3 p:POSITION;float3 n:NORMAL;float2 uv:TEXCOORD0;float2 uv2:TEXCOORD1;};
-struct Pxl {float4 coord:SV_POSITION;float3 p:TEXCOORD0;float3 n:TEXCOORD1;float2 uv:TEXCOORD2;float2 uvl:TEXCOORD3;float slice:SV_ClipDistance0;};
+struct Pxl {float4 coord:SV_POSITION;float3 p:TEXCOORD0;float3 n:TEXCOORD1;float2 uv:TEXCOORD2;float2 uvl:TEXCOORD3;float slice:SV_ClipDistance0;float3 tint:TEXCOORD4;nointerpolation uint slot:TEXCOORD5;};
 struct Screen {float4 coord:SV_POSITION;float2 uv:TEXCOORD0;};
 Screen flatVS(uint i:SV_VertexID) {
  Screen o; o.uv=float2((i<<1)&2,i&2);o.coord=float4(o.uv*float2(2,-2)+float2(-1,1),0,1);return o;
@@ -54,6 +62,12 @@ Pxl worldVS(Vert v) {
  o.coord=float4(dot(q,rightX.xyz)*rightX.w,dot(q,upY.xyz)*upY.w,.034,z);
  if(((uint)details.w&256)!=0)o.coord.z*=1.00013;
  o.n=v.n;o.p=v.p;o.uv=v.uv;o.uvl=v.uv2;
+ o.tint=1;o.slot=255u;
+ if(((uint)details.w&524288u)!=0 && v.uv2.y>=0){
+  uint c=uint(round(v.uv2.x));float3 rgb=float3((c>>16)&255,(c>>8)&255,c&255)/255.;
+  o.tint=lerp(rgb/12.92,pow((rgb+.055)/1.055,2.4),step(.04045,rgb));
+  o.slot=min(24u,uint(round(v.uv2.y)));
+ }
  o.slice=modes.x>.5?dot(v.p,mirrorPlane.xyz)-mirrorPlane.w-.005:1;return o;
 }
 struct ShadowPoint {float4 coord:SV_POSITION;float2 uv:TEXCOORD0;};
@@ -219,8 +233,16 @@ float4 worldPS(Pxl i):SV_TARGET{
    baseColor*=.961+noise(wt*.48)*.045+noise(wt*.087)*.034;
  }
  float rough=baseRough.w,metal=params.x,alpha=params.y,threshold=params.z,emission=params.w;
- if(actor)baseColor=float3(i.uv.xy,i.uvl.x);
- if(actor&&i.uvl.y< -1.5)return float4(baseColor*1.13,1);
+ float specular=.085*details.y,sheen=0;uint kind=0;
+ bool pbrActor=actor&&i.slot<25u;
+ if(pbrActor){
+  Fiber part=palette[i.slot];
+  baseColor=i.tint;rough=part.pbr.x;metal=part.pbr.y;specular=.04*part.pbr.z;sheen=part.pbr.w;
+  kind=uint(part.mode.x);
+ }else if(actor){
+  baseColor=float3(i.uv.xy,i.uvl.x);
+  if(i.uvl.y< -1.5)return float4(baseColor*1.13,1);
+ }
  if((flags&2097152)!=0){
   float3 silver=float3(.497,.584,.614);
   if(modes.w>1.5&&modes.x<.5&&abs(dot(p,mirrorPlane.xyz)-mirrorPlane.w)<.012){
@@ -234,6 +256,22 @@ float4 worldPS(Pxl i):SV_TARGET{
  float2 uv=i.uv;
  float2 du=ddx(uv),dv=ddy(uv);float3 px=ddx(p),py=ddy(p);
  float3 n0=N;
+ [branch] if(kind==1||kind==2){
+  float3 yarn;float2 strand;float grain;
+  if(kind==1){
+   yarn=jerseyColor.SampleGrad(textile,uv,du,dv).rgb;
+   strand=jerseyNormal.SampleGrad(textile,uv,du,dv).rg;
+   grain=jerseyRough.SampleGrad(textile,uv,du,dv).g;
+  }else{
+   yarn=twillColor.SampleGrad(textile,uv,du,dv).rgb;
+   strand=twillNormal.SampleGrad(textile,uv,du,dv).rg;
+   grain=twillRough.SampleGrad(textile,uv,du,dv).g;
+  }
+  float usable=step(1e-10,abs(du.x*dv.y-du.y*dv.x));
+  baseColor*=lerp(1.,yarn,usable);
+  rough*=lerp(1.,grain,usable);
+  N=cotangent(N,px,py,du,dv,(strand*2-1)*usable);
+ }
  if(details.x>.001){
   float2 bump=normals.SampleGrad(textile,uv,du,dv).xy*2-1;
   if(water){
@@ -298,7 +336,7 @@ float4 worldPS(Pxl i):SV_TARGET{
   }
   color=amb*baseColor*(.83+.17*ao);
   float3 toLamp=normalize(float3(.18,1,-.17)),toWindow=normalize(float3(-1,.31,.05));
-  float3 f0=lerp(.085*details.y,baseColor,metal);
+  float3 f0=lerp(specular,baseColor,metal);
   color+=ao*(.11*sunGloss(N,toLamp,V,f0,max(rough,.42))*g+.23*sunGloss(N,toWindow,V,f0,max(rough,.36))*b);
   if((flags&128)!=0)color+=baseColor*float3(.235,.28,.32);
   if(glass){color+=ambient.rgb*.46*(.36+.64*pow5(1-ndv));alpha=saturate(alpha+.23*pow5(1-ndv));}
@@ -335,7 +373,7 @@ float4 worldPS(Pxl i):SV_TARGET{
   }else{
     float3 direct=sun*occ*(.97*nl+.03)*(.81+.19*ao);
     color=baseColor*(direct+fill);
-    float3 f0=lerp(.085*details.y,baseColor,metal);
+    float3 f0=lerp(specular,baseColor,metal);
     color+=min(float3(2.9,2.9,2.9),sunGloss(N,L,V,f0,rough))*sun*occ;
     float3 env=0;
     [branch]if(glass || metal>.32 || wet>.012)env=indirectReflection(R,p,rough);
@@ -383,6 +421,22 @@ float4 worldPS(Pxl i):SV_TARGET{
   float3 db=p-football.xyz;shade+=football.w*exp(-71*dot(db.xz,db.xz)-6*abs(db.y+.11));
   color*=1-.64*saturate(shade);
  }
+ if(pbrActor){
+  float rim=1-ndv;
+  if(kind==1||kind==2||kind==7){
+   float grazing=rim*rim*(.46+.54*rim);
+   color+=sheen*(.018+.24*grazing)*lerp(float3(.94,.96,1),baseColor,.48);
+  }else if(kind==3){
+   float glint=pow(saturate(dot(N,normalize(V+float3(.25,.65,-.75)))),74);
+   color+=float3(.73,.83,1)*(.065*glint+.039*pow5(rim));
+  }else if(kind==9){
+   float3 H=normalize(V+L);
+   float soft=pow(saturate(1-abs(H.y-N.y*dot(H,N))),9);
+   color+=float3(.92,.86,1)*sheen*(.16*soft+.28*rim*rim);
+  }else if(kind==10&&indoor)color+=metal*.135*baseColor;
+  else if(kind==12)color+=.037*baseColor*saturate(dot(-L,N));
+  if(kind==5||kind==6)color+=baseColor*(.112+.055*saturate(dot(N,V)));
+ }
  float glow=emission;
  if(!indoor&&(flags&16)!=0&&(flags&131072)==0){
   glow=lerp(glow*(emission>1.35?.18:.71),max(.17,glow*1.92),night);
@@ -399,7 +453,7 @@ float4 bouncePS(Pxl i):SV_TARGET {
  float4 t=albedo.Sample(textile,i.uv);
  if((flags&3)!=0)clip(t.a-((flags&1)!=0?.38:.04));
  bool actor=(flags&524288)!=0;
- float3 base=actor?float3(i.uv,i.uvl.x):t.rgb*baseRough.rgb;
+ float3 base=actor?(i.slot<25u?i.tint:float3(i.uv,i.uvl.x)):t.rgb*baseRough.rgb;
  float3 n=normalize(i.n);float3 rel=eyeRoom.xyz-i.p;
  if(dot(n,rel)<0)n=-n;
  float3 l=(!actor&&i.uvl.x>0)?illumination.SampleLevel(linearClamp,i.uvl,0).rgb:float3(.91,.65,.08);

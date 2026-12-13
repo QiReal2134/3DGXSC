@@ -70,6 +70,8 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
   Renderer7 r;r.disableRT=disableRT;c.sky.rt=!disableRT;c.sky.cap=!uncap;c.sky.adaptive=!fixed;c.sky.forcedScale=scale;
   c.sky.setTime(float(minutes));c.sky.set(weather,true);
   if(!hidden)r.loading=[&c](int state){startup7(c,state);};
+  if(fs::exists(root/L"hide-parts.txt"))gpt10::readParts(root/L"hide-parts.txt");
+  else if(fs::exists(data.parent_path()/L"hide-parts.txt"))gpt10::readParts(data.parent_path()/L"hide-parts.txt");
   r.init(c.hwnd,hidden?qw:c.width,hidden?qh:c.height,data);c.visit(start);
   if(!hidden){startup7(c,4);r.loading={};}
   c.rtAvailable=bool(r.rays);
