@@ -3,6 +3,7 @@
 // swap chain, scene depth and runtime options without taking mouse capture.
 inline void actions9(Renderer7& r, Control7& c, const fs::path& dir){
  fs::create_directories(dir);testOpening9(r.files,dir/"opening.png");
+ using namespace gxpanel7;
  auto require=[](bool x,const char* msg){if(!x)throw std::runtime_error(msg);};
  auto key=[&](int k,bool down){SendMessageW(c.hwnd,down?WM_KEYDOWN:WM_KEYUP,k,down?1:LPARAM(0xc0000001));};
  auto tap=[&](int k){key(k,true);key(k,false);};
@@ -12,7 +13,7 @@ inline void actions9(Renderer7& r, Control7& c, const fs::path& dir){
   c.measure();require(c.width==w&&c.height==h,"Hidden viewport bounds");r.resize(w,h);
  };
  auto physical=[&](int id,float u=.5f){
-  auto q=gxpanel7::placeBox(id);float k=c.uiScale();
+  auto q=gxpanel7::placeBox(id,c.category);float k=c.uiScale();
   return POINT{LONG(std::round((q.x+u*q.w)*k)),LONG(std::round((q.y+.5f*q.h)*k+(c.height-900*k)*.5f))};
  };
  auto mouse=[&](UINT msg,POINT p){SendMessageW(c.hwnd,msg,msg==WM_LBUTTONUP?0:MK_LBUTTON,MAKELPARAM(p.x,p.y));};
@@ -45,22 +46,22 @@ inline void actions9(Renderer7& r, Control7& c, const fs::path& dir){
   tap(VK_F8);snap("hybrid",15);require(r.usedRays&&c.sky.rt,"F8 on");
  }else std::cout<<"Light is in raster compatibility mode\n";
  c.hud=true;tap('K');require(c.menu&&c.page==1,"K page");
- c.sky.adaptive=true;click(30);frames(12);require(c.sky.rain>.1f&&c.sky.rain<.9f,"Rain blend");
+ c.sky.adaptive=true;click(preset+1);frames(12);require(c.sky.rain>.1f&&c.sky.rain<.9f,"Rain blend");
  frames(190);require(c.sky.rain==1&&c.sky.snow==0,"Rain transition");
- snap("environment",8,30);
- mouse(WM_LBUTTONDOWN,physical(32,.12f));require(c.scrub,"No slider capture");
- mouse(WM_MOUSEMOVE,physical(32,.75f));require(std::abs(c.sky.clock()-1080)<=2,"18:00 drag accuracy");
- mouse(WM_LBUTTONUP,physical(32,1.f));require(!c.scrub&&c.sky.clock()==1439,"23:59 stop");
- click(34);require(c.sky.clock()==29,"Midnight +30");
- click(33);require(c.sky.clock()==1439,"Midnight -30");
+ snap("environment",8,preset+1);
+ mouse(WM_LBUTTONDOWN,physical(slider,.12f));require(c.scrub,"No slider capture");
+ mouse(WM_MOUSEMOVE,physical(slider,.75f));require(std::abs(c.sky.clock()-1080)<=2,"18:00 drag accuracy");
+ mouse(WM_LBUTTONUP,physical(slider,1.f));require(!c.scrub&&c.sky.clock()==1439,"23:59 stop");
+ click(later);require(c.sky.clock()==29,"Midnight +30");
+ click(earlier);require(c.sky.clock()==1439,"Midnight -30");
  wheel(1);require(c.sky.clock()==4,"Wheel +5");key(VK_SHIFT,true);tap(VK_OEM_4);key(VK_SHIFT,false);
  require(c.sky.clock()==1439,"Shift bracket wrap");tap(VK_OEM_6);require(c.sky.clock()==29,"Bracket wrap");
- click(35);float frozen=c.sky.minutes;frames(120);require(c.sky.minutes==frozen,"Paused time advanced");
- click(37);require(!c.sky.adaptive,"DRS option");tap(VK_F9);require(c.sky.adaptive,"DRS shortcut");
- click(38);require(!c.sky.cap,"Unlock option");click(38);require(c.sky.cap,"Lock option");
- if(c.rtAvailable){click(36);require(!c.sky.rt,"Trace option off");click(36);require(c.sky.rt,"Trace option on");}
- click(31);frames(200);require(c.sky.snow==1&&c.sky.rain==0,"Snow transition");
- click(29);frames(200);require(c.sky.snow==0&&c.sky.rain==0,"Clear transition");
+ click(autoTime);float frozen=c.sky.minutes;frames(120);require(c.sky.minutes==frozen,"Paused time advanced");
+ click(adaptive);require(!c.sky.adaptive,"DRS option");tap(VK_F9);require(c.sky.adaptive,"DRS shortcut");
+ click(frameCap);require(!c.sky.cap,"Unlock option");click(frameCap);require(c.sky.cap,"Lock option");
+ if(c.rtAvailable){click(trace);require(!c.sky.rt,"Trace option off");click(trace);require(c.sky.rt,"Trace option on");}
+ click(preset+2);frames(200);require(c.sky.snow==1&&c.sky.rain==0,"Snow transition");
+ click(preset);frames(200);require(c.sky.snow==0&&c.sky.rain==0,"Clear transition");
  tap('H');require(c.menu&&c.page==2,"H page");snap("controls",3);
  tap('M');require(c.menu&&c.page==0,"M page");tap(VK_TAB);require(c.page==1,"Tab page");
  tap(VK_ESCAPE);frames(60);require(!c.menu&&c.sky.minutes>frozen+2.36f&&c.sky.minutes<frozen+2.44f,"Cycle rate");
@@ -97,14 +98,22 @@ inline void actions9(Renderer7& r, Control7& c, const fs::path& dir){
  for(auto dims:{std::pair<int,int>{1280,720},{1024,768},{1600,720}}){
   auto [w,h]=dims;resize(w,h);
   for(int page=0;page<3;page++){
-   click(26+page);require(c.page==page,"Viewport tab");
-   for(int id=0;id<=38;id++){
-    if((id<22||id==24||id==25)&&page!=0)continue;
-    if(id>=29&&page!=1)continue;
+   click(tab+page);require(c.page==page,"Viewport tab");
+   auto checkHit=[&](int id){
     auto p=physical(id);require(c.hit(p.x,p.y)==id,"Viewport click bounds");
-   }
+   };
+   for(int id=tab;id<tab+3;id++)checkHit(id);
+   checkHit(index8::goOn);checkHit(index8::exitApp);
+   if(page==0){
+    checkHit(index8::teleport);checkHit(index8::guide);
+    for(int group=0;group<3;group++){
+     click(index8::category+group);require(c.category==group,"Category state");
+     for(int col=0;col<columns(group);col++)for(int row=0;row<rows(group,col);row++)checkHit(cell(group,col,row));
+    }
+    tap('D');require(c.category==0,"Category keyboard wrap");
+   }else if(page==1)for(int id=preset;id<=frameCap;id++)checkHit(id);
   }
-  click(27);auto label="panel-"+std::to_string(w);snap(label.c_str(),2);
+  click(tab+1);auto label="panel-"+std::to_string(w);snap(label.c_str(),2);
  }
  resize(1920,1080);tap(VK_ESCAPE);c.hud=false;c.sky.adaptive=false;c.sky.forcedScale=.65f;snap("scaled",6);
  require(r.iw==1248&&r.ih==702&&r.W==1920&&r.H==1080,"1080p envelope mismatch");

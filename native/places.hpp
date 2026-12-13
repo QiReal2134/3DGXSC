@@ -1,8 +1,9 @@
 #pragma once
 // Live location is derived from the walker, never from the last menu click.
-// IDs 0..17 also identify quick starts. Other IDs represent intermediate spaces.
+#include "destinations.hpp"
+// index8::locations maps menu IDs to actual zones (including stair lobbies).
 struct Place8 {int id; bool inside=false;float reflection=-100.f;};
-inline Place8 place8(V3 p){
+inline Place8 place8(V3 p,float look=10000.f){
  using B=walk7::Body;
  V3 f=B::local(p),g=B::local(p,true);
  const float x=p.x,z=p.z,y=p.y;
@@ -24,6 +25,7 @@ inline Place8 place8(V3 p){
  if(y<3.37f&&onF(24.f,32.5f,-35.66f,-28.31f))return {16};
  if(y<3.93f&&onF(-2.68f,25.78f,-26.75f,-7.05f))return {15,true,.236f};
  if(y<3.93f&&onF(25.6f,34.32f,12.32f,19.93f))return {60};
+ if(y>=.09f&&y<3.85f&&box(4.8f,12.09f,26.0f,35.25f))return {67,false,.227f};
  const float dz=std::max(0.f,std::fabs(g.z)-8.253f);
  if(g.x*g.x+dz*dz<20.88f*20.88f){
   if(y>19.74f)return {7};
@@ -45,13 +47,20 @@ inline Place8 place8(V3 p){
  if(y<4.f&&box(53.f,63.8f,-6.24f,14.27f))return {12,true,.257f};
  if(y<4.6f&&box(21.61f,43.01f,-69.02f,-53.12f))return {11,true,.588f};
  int floor=y<4.15f?1:std::clamp(2+int((y-4.15f)/4.f),2,6);
- if(floor==2){
-  if(box(22.2f,41.7f,-60.79f,-53.f))return {57,true};
-  if(box(43.36f,52.63f,-69.32f,-60.72f)||box(46.72f,49.28f,-60.72f,-57.31f))return {58,true};
-  if(box(12.21f,21.25f,28.83f,39.77f)||box(21.23f,25.86f,33.08f,35.54f))return {59,true};
+ if(floor==2&&box(22.2f,41.7f,-60.79f,-53.f))return {57,true};
+ for(const auto&w:index8::facilities){
+  if(w.floor!=floor)continue;
+  // Approaching a door and simply passing it along the corridor are not
+  // the same. Do not flash a restroom caption for a passing walker.
+  const bool south=w.place>=78;
+  const float across=south?w.z-z:w.x-x,approach=south?w.x-x:w.z-z;
+  const float reach=w.opposed?3.09f:4.21f;
+  if(std::abs(across)<1.04f&&approach>-.84f&&approach<=reach&&
+     (look>9999.f||(south?std::sin(look):std::cos(look))>.52f))return {w.place,true};
  }
- if(box(43.34f,52.75f,-69.3f,-60.736f)||box(12.34f,21.232f,28.85f,39.75f)||
-    (floor==1?box(16.41f,27.59f,-24.62f,-16.237f):box(38.99f,52.925f,-24.62f,-16.237f)))return {60+floor,true};
+ if(floor<=5&&box(43.34f,52.75f,-69.3f,-60.736f))return {67+floor,true};
+ if(floor<=5&&(floor==1?box(16.41f,27.59f,-24.62f,-16.237f):box(38.99f,52.925f,-24.62f,-16.237f)))return {72+floor,true};
+ if(box(12.34f,21.232f,28.85f,39.75f))return {77+floor,true};
  if(floor==2||floor==3){
   for(int j=0;j<4;j++){
    const float cx[]={4.5f,15.8f,22.f,33.3f};

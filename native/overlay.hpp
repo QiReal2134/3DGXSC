@@ -19,8 +19,11 @@ inline constexpr const wchar_t* names[]={
  L"1F  南教学楼",L"2F  南教学楼",L"3F  南教学楼",L"4F  南教学楼",L"5F  南教学楼",L"6F  南教学楼",
  L"1F  体育区前庭",L"1F  南庭",L"校园上空",L"校园步道",L"B1  露天侧庭",
  L"2F  北楼挑空走廊",L"2F  北楼洗手间",L"2F  南楼洗手间",L"1F  游泳馆入口",
- L"1F  洗手间",L"2F  洗手间",L"3F  洗手间",L"4F  洗手间",L"5F  洗手间",L"6F  洗手间"};
-inline constexpr int location8(int id){return id<18?id:id+39;}
+ L"1F  洗手间",L"2F  洗手间",L"3F  洗手间",L"4F  洗手间",L"5F  洗手间",L"6F  洗手间",L"1F  白桥花园",
+#include "restroom_names.inc"
+};
+static_assert(std::size(names)==84);
+inline constexpr int location8(int id){return index8::locations[id];}
 inline const wchar_t* destination8(int id){return names[location8(id)];}
 inline constexpr int topBand=184,bottomBand=150;
 inline constexpr unsigned ink=0xfff4f3eb,soft=0xffc1cbc9,quiet=0xffa7b9b9,mint=0xfff0cd82,
@@ -88,9 +91,9 @@ struct Pen7 {
    case 3:B(-8.5f,-8.5f,17,17,2);B(-3.8f,-3.8f,7.6f,7.6f,1.6f);L(-8,0,-4,0);L(4,0,8,0);break;
    case 4:L(-9,8,-9,-7);L(-9,-7,9,-7);L(9,-7,9,8);L(-4,8,-4,0);L(4,8,4,0);
            {Pen p(Color(c),1.6f);g.DrawArc(&p,x-4,y-4,8.f,8.f,180.f,180.f);}L(-9,-4,9,-4);break;
-   case 5:{Pen p(Color(c),1.55f);g.DrawBezier(&p,x-5,y+5,x-11,y-7,x+4,y-5,x+7,y-10);
+   case 23:case 5:{Pen p(Color(c),1.55f);g.DrawBezier(&p,x-5,y+5,x-11,y-7,x+4,y-5,x+7,y-10);
            g.DrawBezier(&p,x+7,y-10,x+10,y+1,x+6,y+8,x-5,y+5);L(-8,9,3,-2);break;}
-   case 18:case 6:L(-10,1,10,1);L(-10,-4,10,-4);L(-7,-6,-7,8);L(7,-6,7,8);L(-2,-4,-2,1);L(2,-4,2,1);break;
+   case 22:case 18:case 6:L(-10,1,10,1);L(-10,-4,10,-4);L(-7,-6,-7,8);L(7,-6,7,8);L(-2,-4,-2,1);L(2,-4,2,1);break;
    case 7:B(-9,-6.8f,18,13.6f,1);L(0,-8,0,8);L(-9,-4,9,-4);L(-9,4,9,4);L(-6,0,6,0);break;
    case 17:case 8:R(0,0,8.7f);L(-8.5f,0,8.5f,0);L(0,-8.5f,0,8.5f);
            {Pen p(Color(c),1.3f);g.DrawBezier(&p,x-6,y-6,x-1,y-3,x-1,y+3,x-6,y+6);g.DrawBezier(&p,x+6,y-6,x+1,y-3,x+1,y+3,x+6,y+6);}break;
@@ -167,35 +170,72 @@ struct Pen7 {
  static std::wstring floorName(int id){
   std::wstring a=names[id];size_t j=a.find(L"  ");return j==std::wstring::npos?L"":a.substr(0,j);
  }
- void item(int id,int active,int hover,int route){
-  auto r=placeBox(id);int region=location8(id);
-  bool current=region==active,hot=id==hover,goal=id==route;
+ void item(int id,int group,int active,int hover,int route){
+  const auto r=placeBox(id,group);
+  const int region=location8(id);
+  const bool current=region==active,hot=id==hover,goal=id==route;
   unsigned c=hot||current||goal?mint:ink;
-  if(hot)fade(r.x+1,r.y+1,r.w-1,r.h-1,0x28eacf8b,0x06eacf8b);
+  if(group)box(r.x,r.y,r.w,r.h,hot?0x25eacf8b:current?0x19eacf8b:0x0da4c8c4,5,hot?0x60eacf8b:0x1895b5b2);
+  else if(hot)fade(r.x+1,r.y+1,r.w-1,r.h-1,0x28eacf8b,0x06eacf8b);
   if(current||hot)line(r.x+1,r.y+9,r.x+1,r.y+r.h-9,c,2.4f);
-  if(goal)pin(r.x+24,r.y+20,mint);
-  else icon(id,r.x+23,r.y+20,hot||current?mint:quiet);
+  const float cy=r.y+r.h*.5f;
+  if(group==2){
+   const auto& room=index8::facilities[region-68];
+   auto floor=std::to_wstring(room.floor)+L"F";
+   label(floor.c_str(),r.x+16,r.y-1,44,r.h,18.8f,c,true,0,true);
+   line(r.x+56,r.y+13,r.x+56,r.y+r.h-13,rule,1);
+   label(room.opposed?L"对门":L"并排",r.x+73,r.y-1,64,r.h,17.4f,c,current);
+   if(goal)pin(r.x+r.w-21,cy,mint);else if(hot)arrow(r.x+r.w-17,cy,mint,4);
+   return;
+  }
+  if(goal)pin(r.x+24,cy,mint);
+  else icon(group==1?13:id,r.x+23,cy,hot||current?mint:quiet);
   auto t=title(region);if(id==7)t=L"屋顶网球场";if(id==8)t=L"篮球馆";if(id==16)t=L"体育区楼梯";
-  label(t.c_str(),r.x+46,r.y-1,175,r.h,18.3f,c,current);
-  auto floor=floorName(region);if(id==16)floor=L"B1";if(id==7)floor=L"RF";
-  if(!hot)label(floor.c_str(),r.x+r.w-51,r.y-1,37,r.h,14.5f,current?mint:quiet,false,2,true);
-  else arrow(r.x+r.w-17,r.y+19,mint,4);
+  label(t.c_str(),r.x+46,r.y-1,175,r.h,group?19.4f:18.3f,c,current);
+  if(group==1){
+   bool north=region==18||region==19||region==22||region==23;
+   label(north?L"北楼":L"中庭楼",r.x+r.w-97,r.y-1,78,r.h,16.4f,current||hot?mint:soft,false,2);
+  }else{
+   auto floor=floorName(region);if(id==16)floor=L"B1";if(id==7)floor=L"RF";
+   if(!hot)label(floor.c_str(),r.x+r.w-51,r.y-1,37,r.h,14.5f,current?mint:quiet,false,2,true);
+   else arrow(r.x+r.w-17,cy,mint,4);
+  }
  }
  void places(const Control7&c,int active,int hover){
   for(int k=0;k<2;k++){
-   auto r=placeBox(24+k);bool sel=int(c.guiding)==k;
-   if(hover==24+k)fade(r.x,r.y,r.w,r.h,0x25dce7df,0x04dce7df);
+   auto r=placeBox(index8::teleport+k);bool sel=int(c.guiding)==k;
+   if(hover==index8::teleport+k)fade(r.x,r.y,r.w,r.h,0x25dce7df,0x04dce7df);
    ring(r.x+12,r.y+21,6,sel?mint:quiet,1.35f);
    if(sel)disk(r.x+12,r.y+21,3.3f,mint);
    label(k==0?L"直接前往":L"步行引导",r.x+29,r.y-1,107,r.h,17.f,sel?mint:soft,sel);
   }
-  label(L"N   切换方式",449,240,179,42,15,quiet,false,2);
-  for(int id=0;id<22;id++)item(id,active,hover,c.navigate);
-  line(346,310,346,746,0x28c0d0cb,1.0f);
+  label(L"N   切换方式",449,229,179,42,15,quiet,false,2);
+  const wchar_t* groups[]={L"校园总览",L"教室",L"洗手间"};
+  for(int k=0;k<3;k++){
+   auto r=placeBox(index8::category+k);
+   bool sel=c.category==k,hot=hover==index8::category+k;
+   box(r.x,r.y,r.w,r.h,sel?0x21eacd8b:hot?0x1ccedbd8:0x0e94bcb9,6,sel?0x78eacd8b:0x33859f9b);
+   label(groups[k],r.x,r.y-1,r.w,r.h,17.5f,sel?mint:hot?ink:soft,sel,1);
+  }
+  label(L"A / D   切换分类",440,277,188,40,15,quiet,false,2);
+  if(c.category==0)line(346,339,346,753,0x28c0d0cb,1.f);
+  else if(c.category==1){
+   label(L"二层",68,336,160,44,19,mint,true);
+   label(L"三层",366,336,160,44,19,mint,true);
+   label(L"方向键选择教室     ·     Enter 确认",68,715,555,43,16.3f,soft);
+  }else{
+   const wchar_t* blocks[]={L"北楼",L"中庭楼",L"南楼"};
+   for(int i=0;i<3;i++)label(blocks[i],68.f+194*i,335,180,44,18.3f,mint,true);
+   line(68,718,630,718,rule,1.f);
+   label(L"对门：女厕靠窗    /    并排：男厕靠窗",68,720,378,45,16.4f,soft);
+   label(L"楼层排布为估算",447,720,181,45,15.8f,quiet,false,2);
+  }
+  for(int col=0;col<columns(c.category);col++)for(int row=0;row<rows(c.category,col);row++)
+   item(cell(c.category,col,row),c.category,active,hover,c.navigate);
  }
  void weather(const Control7&c,int hover,bool used){
   for(int k=0;k<3;k++){
-   auto r=placeBox(29+k);bool sel=k==c.sky.weather,hot=hover==k+29;
+   auto r=placeBox(preset+k);bool sel=k==c.sky.weather,hot=hover==k+preset;
    unsigned col=sel?mint:hot?ink:soft;
    if(sel||hot)fade(r.x,r.y,r.w,r.h,0x1ceec983,0x05eec983,true);
    atmosphere(k,r.x+42,r.y+44,16.2f,col);
@@ -205,11 +245,11 @@ struct Pen7 {
   label(clockText(c.sky.clock()).c_str(),68,367,211,63,43.f,ink,false,0,true);
   label(L"校园时间",219,385,133,39,16.4f,soft);
   for(int k=0;k<2;k++){
-   auto r=placeBox(33+k);unsigned col=hover==33+k?mint:ink;
+   auto r=placeBox(earlier+k);unsigned col=hover==earlier+k?mint:ink;
    float x=r.x+r.w/2.f,y=r.y+r.h/2.f;
    line(x-8,y,x+8,y,col,1.9f);if(k)line(x,y-8,x,y+8,col,1.9f);
   }
-  auto r=placeBox(32);float y=r.y+16.f;
+  auto r=placeBox(slider);float y=r.y+16.f;
   float q=r.x+r.w*c.sky.clock()/1440.f;
   line(r.x,y,r.x+r.w,y,0x64b5ccc8,1.9f);line(r.x,y,q,y,mint,2.f);
   for(int k=0;k<5;k++){
@@ -218,11 +258,11 @@ struct Pen7 {
    const wchar_t* text[]={L"00",L"06",L"12",L"18",L"24"};
    label(text[k],u-20,y+8,40,26,14.5f,soft,false,1,true);
   }
-  disk(q,y,c.scrub||hover==32?7.8f:5.8f,mint);
+  disk(q,y,c.scrub||hover==slider?7.8f:5.8f,mint);
   struct Setting{const wchar_t* name;const wchar_t* key;bool on;};
   Setting values[]={{L"自动昼夜",L"P",c.sky.cycle},{L"混合光追",L"F8",used},{L"动态分辨率",L"F9",c.sky.adaptive},{L"锁定 60 帧",L"",c.sky.cap}};
   for(int i=0;i<4;i++){
-   auto a=placeBox(35+i);auto& v=values[i];bool hot=hover==35+i;
+   auto a=placeBox(autoTime+i);auto& v=values[i];bool hot=hover==autoTime+i;
    if(hot)fade(a.x,a.y,a.w,a.h,0x1ccee4dc,0x03cee4dc);
    label(v.name,a.x+4,a.y-1,208,a.h,19,hot?mint:ink);
    label(v.key,a.x+221,a.y-1,56,a.h,15,quiet,false,0,true);
@@ -240,17 +280,18 @@ struct Pen7 {
   const Entry e[]={
    {L"移动   /   冲刺",L"W A S D    /    Shift"},{L"跳跃   ·   长按跳得更高",L"Space"},
    {L"环视   /   键盘转向",L"鼠标    /    Q  R"},{L"第三人称   /   调整距离",L"V    /    滚轮"},
+   {L"切换角色   /   切换导览分类",L"J    /    A  D"},
    {L"自由飞行   /   升至校园上空",L"G    /    Y"},{L"上升   /   下降",L"Space    /    C"},
    {L"飞行加速   /   精细移动   /   悬停",L"Shift    /    Z    /    X"},
    {L"晴天   /   雨天   /   雪天",L"F5    /    F6    /    F7"},{L"调整时间   /   自动昼夜",L"[    ]    /    P"},
    {L"踢球   /   复位足球",L"F    /    B"},{L"回到起点   /   步行引导",L"T    /    N"},
    {L"隐藏界面   /   性能   /   全屏",L"F1    /    F3    /    F11"},
    {L"导览   /   环境   /   返回",L"M    /    K    /    Esc"}};
-  for(int i=0;i<13;i++){
-   float y=244+i*39.8f;
+  for(int i=0;i<int(std::size(e));i++){
+   float y=240+i*37.25f;
    label(e[i].title,69,y,367,37,17.9f,ink);
-   label(e[i].key,396,y,227,37,16.1f,i>=4&&i<=8?mint:soft,false,2);
-   if(i==3||i==6||i==8)line(68,y+39,627,y+39,0x3abccec7,1);
+   label(e[i].key,396,y,227,37,16.1f,i>=5&&i<=9?mint:soft,false,2);
+   if(i==4||i==7||i==9)line(68,y+37,627,y+37,0x3abccec7,1);
   }
  }
  void menuScreen(const Control7&c,int active,int hover,bool used,float w,float h){
@@ -266,7 +307,7 @@ struct Pen7 {
   const wchar_t* tabs[]={L"校园导览",L"天气与时间",L"操作说明"};
   line(68,220,630,220,rule,1.f);
   for(int i=0;i<3;i++){
-   auto r=placeBox(26+i);bool sel=c.page==i,hot=hover==26+i;
+   auto r=placeBox(tab+i);bool sel=c.page==i,hot=hover==tab+i;
    label(tabs[i],r.x+2,r.y-2,r.w,r.h,20.5f,sel?mint:hot?ink:soft,sel);
    if(sel)line(r.x+2,220,r.x+(i==1?113:91),220,mint,2.4f);
   }
@@ -274,11 +315,11 @@ struct Pen7 {
   if(c.page==1)weather(c,hover,used);
   if(c.page==2)controls();
   line(68,774,630,774,rule,1.f);
-  auto a=placeBox(22);unsigned tone=hover==22?ink:mint;
+  auto a=placeBox(index8::goOn);unsigned tone=hover==index8::goOn?ink:mint;
   line(a.x+5,a.y+31,a.x+30,a.y+31,tone,1.7f);arrow(a.x+31,a.y+31,tone,6.5f);
   label(L"继续漫游",a.x+52,a.y-2,150,a.h,22,tone,true);
-  a=placeBox(23);
-  label(L"退出游戏",a.x,a.y-1,a.w-10,a.h,17,hover==23?0xffffb6a5:soft,false,2);
+  a=placeBox(index8::exitApp);
+  label(L"退出游戏",a.x,a.y-1,a.w-10,a.h,17,hover==index8::exitApp?0xffffb6a5:soft,false,2);
   fade(0,top+h-157,w,157,0x0006161e,0x7906161e,true);
   bool night=c.sky.clock()<360||c.sky.clock()>=1100;
   atmosphere(c.sky.weather,w-187,top+h-100,13,ink,night);
@@ -287,7 +328,7 @@ struct Pen7 {
  }
  void hudScreen(const Control7&c,int active,int left,int clock,int level,bool used,int alt,int speed,float w,float h){
   float top=(900-h)*.5f,bottom=top+h;
-  const bool expanded=!c.locked||c.arrived>0||c.notice>0;
+  const bool expanded=!c.locked||c.arrived>0||c.notice>0||c.avatarNotice>0;
   // No separate floating cards: a subtle corner veil protects white text.
   fade(0,top,w,expanded?127:95,expanded?0x8e071723:0x62071723,0x0009161d,true);
   bool night=c.sky.clock()<360||c.sky.clock()>=1100;
@@ -298,6 +339,9 @@ struct Pen7 {
   if(c.fly){
    wchar_t t[96];std::swprintf(t,96,L"飞行   %d m     ·     %.1f m/s",alt,speed/10.f);
    shadowLabel(t,43,top+65,410,34,16.8f,ink,true);
+  }else if(c.avatarNotice>0){
+   auto t=std::wstring(L"当前角色    ")+c.p.avatarName();
+   shadowLabel(t.c_str(),42,top+63,490,35,17.f,mint,true);
   }else if(c.notice>0){
    std::wstring t=std::wstring(weatherName(c.sky.weather))+(c.sky.cycle?L"    时间流逝":L"")+(used?L"    DXR":L"    光栅")+(c.sky.adaptive?L"    动态分辨率":L"");
    shadowLabel(t.c_str(),42,top+63,490,35,16.f,ink);
@@ -320,7 +364,7 @@ struct Pen7 {
   if(c.p.score>0&&(active==0||active==1||active==14)){
    auto t=L"进球  "+std::to_wstring(c.p.score);shadowLabel(t.c_str(),43,top+102,180,37,17.5f,ink,true);
   }
-  if(c.navigate>=0&&!c.fly&&c.navigate<22){
+  if(c.navigate>=0&&!c.fly&&c.navigate<walk7::Body::destinations){
    float x=w*.5f,y=bottom-58;
    std::wstring s=gxpanel7::destination8(c.navigate);
    if(left==0)s=L"已到达   "+s;
