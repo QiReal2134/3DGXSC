@@ -1,0 +1,31 @@
+# Build outputs and local environments
+/build/
+/author/build/
+**/__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+.idea/
+# Keep local captures, checks, personal reference files and packages out of Git.
+/qa/
+/audit/
+/refs/
+/screenshots/
+*.blend
+*.blend[0-9]
+*.glb
+*.gxp
+*.gxr
+*.mesh
+*.light
+*.bc7
+*.zip
+*.mp4
+*.exe
+*.dll
+*.pdb
+*.log
+.env
+.env.*
+Thumbs.db
+.DS_Store
