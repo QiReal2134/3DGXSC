@@ -1,0 +1,6 @@
+# Optional accessories: uncomment a line and restart the game to hide.
+# Horn_L Horn_R
+# Fin_L Fin_R
+# DragonTail
+# HairPin
+# Badge

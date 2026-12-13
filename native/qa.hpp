@@ -58,7 +58,10 @@ inline void qa8(Renderer7 &r,Control7 &c,fs::path folder,int count,const fs::pat
    if(count>0&&number>=count)break;
   }
   if(count==0){
-   c.visit(0);c.p.first=false;c.p.tilt=.241f;c.step(.0166f);save("18-player");c.p.first=true;c.visit(13);
+   c.visit(0);c.p.first=false;c.p.tilt=.241f;c.p.avatar=0;c.step(.0166f);save("18-player");
+   c.p.avatar=1;c.step(.0166f);save("18-player-aoi");
+   c.p.avatar=2;c.step(.0166f);save("18-player-gpt");
+   c.p.avatar=0;c.p.first=true;c.visit(13);
    focus("19-air",{97,105,126},{-4,3,0});
    focus("20-atrium",{10.9f,6.84f,3.56f},{33.06f,-2.57f,3.58f});
    photo("21-hall",{22.8f,7.075f,-14.7f},2.72f,-.125f);

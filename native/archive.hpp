@@ -68,9 +68,11 @@ public:
         return dst;
     }
     ComPtr<ID3D11ShaderResourceView> texture(ID3D11Device* d,ID3D11DeviceContext* c,const string& name,bool srgb,bool mips){
+        return decode(d,c,name,srgb,mips,read(name));
+    }
+    ComPtr<ID3D11ShaderResourceView> decode(ID3D11Device* d,ID3D11DeviceContext* c,const string& name,bool srgb,bool mips,vector<u8> bytes){
         if(!d||!c)throw std::runtime_error("Missing D3D11 device or context");
         mips=mips&&!lightFile(name);
-        auto bytes=read(name);
         if(lightFile(name)&&bytes.size()>=8&&!std::memcmp(bytes.data(),"GXBC",4)){
             u32 size=0;std::memcpy(&size,bytes.data()+4,4);
             if(size<4||size>16384||(size%4)||bytes.size()!=8+size_t(size)*size)
