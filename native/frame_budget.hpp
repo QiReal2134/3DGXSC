@@ -38,18 +38,20 @@ struct Budget9 {
   if(ms<=0||ms>1000)return;
   lastMs=ms;average=average>0?mix7(average,std::min(35.f,ms),.115f):std::min(25.f,ms);
   if(hold>0)--hold;
-  if(ms>15.0f||average>14.25f){overload+=ms>18.5f?2:1;headroom=0;}
-  else{overload=std::max(0,overload-1);headroom=average<10.8f?headroom+1:0;}
+  // Aim for the 60 Hz presentation budget, not a 90 Hz upscaler. Ignore
+  // isolated spikes and recover native detail once a busy view has passed.
+  if(ms>17.05f||average>15.85f){overload+=ms>20.f?2:1;headroom=0;}
+  else{overload=std::max(0,overload-1);headroom=average<13.18f?headroom+1:0;}
  }
  void adjust(bool automatic,float fixedScale){
   if(!automatic){scale=limit7(fixedScale,.65f,1.f);overload=headroom=0;return;}
   if(pressure)scale=std::min(scale,.8f);
-  if(hold<=0&&overload>=4){
-   float step=average>17.2f?.10f:.05f;
+  if(hold<=0&&overload>=6){
+   float step=average>20.f?.10f:.05f;
    if(scale>.655f){scale=std::max(.65f,scale-step);reductions++;}
    hold=14;overload=headroom=0;
-  }else if(!pressure&&hold<=0&&headroom>80&&scale<.999f){
-   scale=std::min(1.f,scale+.05f);hold=40;overload=headroom=0;
+  }else if(!pressure&&hold<=0&&headroom>37&&scale<.999f){
+   scale=std::min(1.f,scale+.05f);hold=29;overload=headroom=0;
   }
  }
  void poll(ID3D11DeviceContext*c){

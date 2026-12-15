@@ -5,7 +5,12 @@ here=Path(__file__).resolve().parent
 os.chdir(here)
 def call(name, *args):
     print("==>", name, subprocess.list2cmdline(args), flush=True)
-    subprocess.run(args, check=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    proc = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    if proc.stdout:
+        sys.stdout.buffer.write(proc.stdout)
+        sys.stdout.buffer.flush()
+    proc.check_returncode()
 
 Path("build").mkdir(exist_ok=True)
 cpp=['g++','-std=c++17','-O3','-static','-s','-finput-charset=UTF-8','-fexec-charset=UTF-8','-Wl,--no-insert-timestamp','-Wl,--stack,33554432']

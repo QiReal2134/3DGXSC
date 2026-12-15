@@ -3,5 +3,8 @@
 *.jpg binary
 *.webp binary
 *.ico binary
+*.hdr binary
+*.bin binary
+*.gltf binary
 *.csv text eol=crlf
 *.rc text eol=crlf

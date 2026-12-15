@@ -50,18 +50,28 @@ inline void Person::head(){
     };
     auto skull=[&](float a,float h){
         Dim r=profile(h);float u=r.w*sinf(a);
-        return p(u,h,r.z-r.d*cosf(a)-(cosf(a)>0?relief(u,h):0.f));
+        return V3(u,h,r.z-r.d*cosf(a)-(cosf(a)>0?relief(u,h):0.f));
     };
     // Nonuniform sampling concentrates vertices around the nose and eyelids.
-    PV grid[51][65]; Colour tones[51][65];
+    // Sculpt once in local coordinates. The cached data never captures a
+    // pose, camera or world origin, so reflections use the same surface.
+    struct Face {PV pos[51][65]; Colour rgb[51][65];};
+    static const Face rest=[&](){
+    Face cache;auto& grid=cache.pos;auto& tones=cache.rgb;
     for(int i=0;i<=50;i++)for(int k=0;k<=64;k++){
         float h=-.100f+.214f*i/50, t=(k-32)/32.f,a=pi*t*(.43f+.57f*t*t);
         V3 u=skull(a+.002f,h)-skull(a-.002f,h),v=skull(a,h+.001f)-skull(a,h-.001f);
-        grid[i][k]={skull(a,h),safe(cross(v,u),z*(-1))};
+        grid[i][k]={skull(a,h),safe(cross(v,u),V3(0,0,-1))};
         float cheek=expf(-powf((fabsf(a)-.66f)/.29f,2)-powf((h+.033f)/.012f,2));
         float lip=expf(-powf(a/.41f,2)-powf((h+.062f)/.009f,2));
         tones[i][k]=0xFF0000u|(unsigned(227-17*cheek-11*lip)<<8)|unsigned(217-10*cheek-6*lip);
 
+    }
+    return cache;}();
+    PV grid[51][65];auto& tones=rest.rgb;
+    auto direction=[&](V3 a){return x*a.x+y*a.y+z*a.z;};
+    for(int i=0;i<=50;i++)for(int k=0;k<=64;k++){
+        const auto& v=rest.pos[i][k];grid[i][k]={o+direction(v.p),direction(v.n)};
     }
     for(int i=0;i<50;i++)for(int k=0;k<64;k++){
         auto putFace=[&](int l,int j){put(grid[l][j],tones[l][j]);};

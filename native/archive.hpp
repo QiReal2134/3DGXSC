@@ -67,6 +67,7 @@ public:
         if(!ok||count!=dst.size())throw std::runtime_error("Decompression failed: "+name);
         return dst;
     }
+    struct Pixels {UINT w=0,h=0;vector<u8> rgba;};
     ComPtr<ID3D11ShaderResourceView> texture(ID3D11Device* d,ID3D11DeviceContext* c,const string& name,bool srgb,bool mips){
         return decode(d,c,name,srgb,mips,read(name));
     }
@@ -89,9 +90,13 @@ public:
             std::cout<<"Linear light atlas "<<size<<"x"<<size<<" BC7 "<<(size_t(size)*size>>20)<<" MiB\n";
             return view;
         }
+        return uploadPixels(d,c,pixels(name,bytes),srgb,mips);
+    }
+    Pixels pixels(const string& name,const vector<u8>& bytes){
+        if(bytes.empty()||bytes.size()>0x40000000u)throw std::runtime_error("Bad bitmap: "+name);
         IWICImagingFactory* f=wic();
         ComPtr<IWICStream> stream;check(f->CreateStream(stream.GetAddressOf()),"Create WIC input");
-        check(stream->InitializeFromMemory(bytes.data(),static_cast<DWORD>(bytes.size())),"WIC input buffer");
+        check(stream->InitializeFromMemory(const_cast<BYTE*>(bytes.data()),static_cast<DWORD>(bytes.size())),"WIC input buffer");
         ComPtr<IWICBitmapDecoder> decoder;
         check(f->CreateDecoderFromStream(stream.Get(),nullptr,WICDecodeMetadataCacheOnDemand,decoder.GetAddressOf()),"Decode image");
         ComPtr<IWICBitmapFrameDecode> frame;check(decoder->GetFrame(0,frame.GetAddressOf()),"Read image frame");
@@ -104,6 +109,10 @@ public:
         const UINT row=w*4u;
         vector<u8> pixels(size_t(row)*h);
         check(rgba->CopyPixels(nullptr,row,static_cast<UINT>(pixels.size()),pixels.data()),"Read RGBA pixels");
+        return {w,h,std::move(pixels)};
+    }
+    ComPtr<ID3D11ShaderResourceView> uploadPixels(ID3D11Device* d,ID3D11DeviceContext* c,const Pixels& p,bool srgb,bool mips=true){
+        const auto& pixels=p.rgba;UINT w=p.w,h=p.h,row=w*4u;
         D3D11_TEXTURE2D_DESC info{};
         info.Width=w;info.Height=h;info.ArraySize=1;info.MipLevels=mips?0u:1u;
         info.Format=srgb?DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:DXGI_FORMAT_R8G8B8A8_UNORM;

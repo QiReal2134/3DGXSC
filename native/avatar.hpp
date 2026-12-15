@@ -15,10 +15,10 @@ inline void makePerson10(const walk7::Body& body,kit7::Sink plain,gpt10::Sink de
         }
         break;
     case 1:
-        if(plain){aoi10::Person person(body,plain);}
+        if(plain||detailed){aoi10::Person person(body,plain,plain?nullptr:detailed);}
         break;
     default:
-        if(plain){kit7::Person person(body,plain);}
+        if(plain||detailed){kit7::Person person(body,plain,plain?nullptr:detailed);}
         break;
     }
 }

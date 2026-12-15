@@ -1,0 +1,47 @@
+# 0472 #22800-27600: last inclined strut, blue-wall plaza,
+# under the bridge, coloured soffit, displays and covered arcade.
+# Coordinates are fitted model controls, not measured camera poses.
+# G=arena, F=field.  The last ten points also exercise east-paths13.
+# Pass east of the middle bridge pier; preserve room for the player's body.
+> 0472-cross-plaza-east
+G 17.17 .177 26.25
+F 36.82 .174 -49.46
+F 36.51 .174 -47.95
+F 35.19 .174 -45.63
+F 33.71 .174 -42.68
+F 32.88 .174 -39.81
+F 32.46 .174 -36.23
+F 32.37 .174 -32.08
+F 32.21 .174 -28.67
+F 31.44 .165 -25.1
+F 30.33 .165 -22.02
+F 30.357 .165 -17.146
+F 30.071 .165 -13.24
+F 30.064 .165 -9.82
+F 30.228 .165 -6.209
+F 28.246 .156 -5.33
+F 27.659 .156 -3.436
+F 27.675 .156 -.188
+F 27.699 .156 2.21
+F 27.873 .156 6.015
+> 0472-cross-plaza-east-back
+F 27.873 .156 6.015
+F 27.699 .156 2.21
+F 27.675 .156 -.188
+F 27.659 .156 -3.436
+F 28.246 .156 -5.33
+F 30.228 .165 -6.209
+F 30.064 .165 -9.82
+F 30.071 .165 -13.24
+F 30.357 .165 -17.146
+F 30.33 .165 -22.02
+F 31.44 .165 -25.1
+F 32.21 .174 -28.67
+F 32.37 .174 -32.08
+F 32.46 .174 -36.23
+F 32.88 .174 -39.81
+F 33.71 .174 -42.68
+F 35.19 .174 -45.63
+F 36.51 .174 -47.95
+F 36.82 .174 -49.46
+G 17.17 .177 26.25

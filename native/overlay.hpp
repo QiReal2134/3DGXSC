@@ -7,22 +7,25 @@
 namespace gxpanel7 {
 using namespace Gdiplus;
 inline constexpr const wchar_t* names[]={
- L"2F  田径场",L"2F  波浪看台",L"1F  花园步梯",L"B1  下沉中庭",L"1F  校门前庭",L"1F  绿荫花园",L"2F  操场连廊",L"屋顶网球场",
- L"2F  体育馆 · 篮球馆",L"B1  游泳馆",L"1F  第一食堂",L"1F  北楼门厅",L"1F  图书馆",L"2F  203 教室",L"2F  体育馆外",
+ L"2F  田径场",L"2F  波浪看台",L"1F  博慧楼花园梯",L"B1  下沉中庭",L"1F  校门前庭",L"1F  绿荫花园",L"2F  体育馆环廊",L"屋顶网球场",
+ L"2F  体育馆 · 篮球馆",L"B1  游泳馆",L"1F  第一食堂",L"1F  博知楼门厅",L"1F  图书馆",L"2F  203 教室",L"2F  操场 D 门",
  L"1F  第二食堂",L"1F → B1  体育区楼梯",L"B1  风雨操场",
  L"2F  201 教室",L"2F  202 教室",L"2F  203 教室",L"2F  204 教室",
  L"3F  301 教室",L"3F  302 教室",L"3F  303 教室",L"3F  304 教室",
  L"1F  北教学楼",L"2F  北教学楼",L"3F  北教学楼",L"4F  北教学楼",L"5F  北教学楼",
  L"1F  中庭楼",L"2F  中庭楼",L"3F  中庭楼",L"4F  中庭楼",L"5F  中庭楼",
  L"1F  中庭回廊",L"2F  中庭回廊",L"东侧教学楼",L"B1  体育区通廊",L"游泳馆入口 · 下行梯",
- L"B1  中庭连廊",L"B1  池畔通廊",L"中庭西侧步梯",L"体育馆楼梯",L"体育馆空桥",
+ L"B1  乒乓球廊",L"B1  池畔通廊",L"风雨场步梯",L"体育馆楼梯",L"体育馆空桥",
  L"1F  南教学楼",L"2F  南教学楼",L"3F  南教学楼",L"4F  南教学楼",L"5F  南教学楼",L"6F  南教学楼",
  L"1F  体育区前庭",L"1F  南庭",L"校园上空",L"校园步道",L"B1  露天侧庭",
  L"2F  北楼挑空走廊",L"2F  北楼洗手间",L"2F  南楼洗手间",L"1F  游泳馆入口",
  L"1F  洗手间",L"2F  洗手间",L"3F  洗手间",L"4F  洗手间",L"5F  洗手间",L"6F  洗手间",L"1F  白桥花园",
 #include "restroom_names.inc"
+ ,L"2F  操场 B 门",L"2F  中翼步桥",L"1F  彩檐展廊",L"1F  蓝框门前",L"1F  B 门桥下",L"1F  博知楼门前",L"1F → B1  中庭大阶"
+ ,L"1F  馆场横街",L"1F  风雨操场西口",L"1F  体育馆北路",L"1F  西侧内街",
+ L"1F  西侧外路",L"1F  南侧外路",L"1F  体育馆北侧",L"体育馆外梯",L"西侧楼体",L"1F  北楼西侧通道"
 };
-static_assert(std::size(names)==84);
+static_assert(std::size(names)==101);
 inline constexpr int location8(int id){return index8::locations[id];}
 inline const wchar_t* destination8(int id){return names[location8(id)];}
 inline constexpr int topBand=184,bottomBand=150;
@@ -87,14 +90,16 @@ struct Pen7 {
    case 0:B(-7.4f,-9.5f,14.8f,19,7.4f);B(-4,-6,8,12,4);break;
    case 1:{Pen p(Color(c),1.6f);g.DrawBezier(&p,x-10,y-4,x-2,y-13,x+3,y+2,x+10,y-6);
            L(-8,-4,-8,7);L(8,-4,8,7);L(-9,7,9,7);L(-5,3,5,3);break;}
-   case 16:case 2:L(-9,8,-9,3);L(-9,3,-3,3);L(-3,3,-3,-2);L(-3,-2,3,-2);L(3,-2,3,-7);L(3,-7,9,-7);L(-4,8,9,8);break;
+   case 48:case 16:case 2:L(-9,8,-9,3);L(-9,3,-3,3);L(-3,3,-3,-2);L(-3,-2,3,-2);L(3,-2,3,-7);L(3,-7,9,-7);L(-4,8,9,8);break;
+   case 47:case 49:case 50:L(-9,9,-5,-9);L(9,9,5,-9);L(0,8,0,3);L(0,-2,0,-7);break;
    case 3:B(-8.5f,-8.5f,17,17,2);B(-3.8f,-3.8f,7.6f,7.6f,1.6f);L(-8,0,-4,0);L(4,0,8,0);break;
-   case 4:L(-9,8,-9,-7);L(-9,-7,9,-7);L(9,-7,9,8);L(-4,8,-4,0);L(4,8,4,0);
+   case 14:case 46:case 4:L(-9,8,-9,-7);L(-9,-7,9,-7);L(9,-7,9,8);L(-4,8,-4,0);L(4,8,4,0);
            {Pen p(Color(c),1.6f);g.DrawArc(&p,x-4,y-4,8.f,8.f,180.f,180.f);}L(-9,-4,9,-4);break;
    case 23:case 5:{Pen p(Color(c),1.55f);g.DrawBezier(&p,x-5,y+5,x-11,y-7,x+4,y-5,x+7,y-10);
            g.DrawBezier(&p,x+7,y-10,x+10,y+1,x+6,y+8,x-5,y+5);L(-8,9,3,-2);break;}
    case 22:case 18:case 6:L(-10,1,10,1);L(-10,-4,10,-4);L(-7,-6,-7,8);L(7,-6,7,8);L(-2,-4,-2,1);L(2,-4,2,1);break;
    case 7:B(-9,-6.8f,18,13.6f,1);L(0,-8,0,8);L(-9,-4,9,-4);L(-9,4,9,4);L(-6,0,6,0);break;
+   case 45:R(-5,-7,2);B(-10,-2,20,5,1);L(-7,3,-7,9);L(7,3,7,9);L(0,-7,0,3);break;
    case 17:case 8:R(0,0,8.7f);L(-8.5f,0,8.5f,0);L(0,-8.5f,0,8.5f);
            {Pen p(Color(c),1.3f);g.DrawBezier(&p,x-6,y-6,x-1,y-3,x-1,y+3,x-6,y+6);g.DrawBezier(&p,x+6,y-6,x+1,y-3,x+1,y+3,x+6,y+6);}break;
    case 21:case 9:{Pen p(Color(c),1.55f);for(float k:{-4.5f,0.f,4.5f})g.DrawBezier(&p,x-9,y+k,x-3,y+k-5,x+2,y+k+5,x+9,y+k-1);break;}
@@ -179,6 +184,20 @@ struct Pen7 {
   else if(hot)fade(r.x+1,r.y+1,r.w-1,r.h-1,0x28eacf8b,0x06eacf8b);
   if(current||hot)line(r.x+1,r.y+9,r.x+1,r.y+r.h-9,c,2.4f);
   const float cy=r.y+r.h*.5f;
+  if(group==3){
+   // Clip IDs and elapsed times refer to the user's untrimmed DJI originals.
+   static constexpr const wchar_t* landmark[]={
+    L"第一食堂和操场之间",L"跨过侧庭，沿楼梯下至 B1",L"沿北立面向西，经过窗前台阶",L"沿体育馆西侧向南"};
+   static constexpr const wchar_t* source[]={
+    L"0472   02:50–03:10",L"0481   03:17–03:30",L"0472   00:50–01:30",L"0472   01:40–02:40"};
+   static_assert(std::size(source)==std::size(index8::perimeter)&&std::size(landmark)==std::size(source));
+   if(goal)pin(r.x+24,cy,mint);else icon(id,r.x+24,cy,hot||current?mint:quiet);
+   label(title(region).c_str(),r.x+48,r.y+7,228,32,19.2f,c,true);
+   label(landmark[id-47],r.x+48,r.y+38,299,30,15.9f,current||hot?ink:soft);
+   label(source[id-47],r.x+343,r.y-1,186,r.h,16.1f,hot||current?mint:soft,false,2,true);
+   if(hot)arrow(r.x+r.w-16,cy,mint,4);
+   return;
+  }
   if(group==2){
    const auto& room=index8::facilities[region-68];
    auto floor=std::to_wstring(room.floor)+L"F";
@@ -210,8 +229,9 @@ struct Pen7 {
    label(k==0?L"直接前往":L"步行引导",r.x+29,r.y-1,107,r.h,17.f,sel?mint:soft,sel);
   }
   label(L"N   切换方式",449,229,179,42,15,quiet,false,2);
-  const wchar_t* groups[]={L"校园总览",L"教室",L"洗手间"};
-  for(int k=0;k<3;k++){
+  const wchar_t* groups[]={L"校园总览",L"教室",L"洗手间",L"外环"};
+  static_assert(std::size(groups)==index8::categories);
+  for(int k=0;k<index8::categories;k++){
    auto r=placeBox(index8::category+k);
    bool sel=c.category==k,hot=hover==index8::category+k;
    box(r.x,r.y,r.w,r.h,sel?0x21eacd8b:hot?0x1ccedbd8:0x0e94bcb9,6,sel?0x78eacd8b:0x33859f9b);
@@ -223,12 +243,15 @@ struct Pen7 {
    label(L"二层",68,336,160,44,19,mint,true);
    label(L"三层",366,336,160,44,19,mint,true);
    label(L"方向键选择教室     ·     Enter 确认",68,715,555,43,16.3f,soft);
-  }else{
+  }else if(c.category==2){
    const wchar_t* blocks[]={L"北楼",L"中庭楼",L"南楼"};
    for(int i=0;i<3;i++)label(blocks[i],68.f+194*i,335,180,44,18.3f,mint,true);
    line(68,718,630,718,rule,1.f);
    label(L"对门：女厕靠窗    /    并排：男厕靠窗",68,720,378,45,16.4f,soft);
    label(L"楼层排布为估算",447,720,181,45,15.8f,quiet,false,2);
+  }else{
+   line(68,718,630,718,rule,1.f);
+   label(L"右侧为原片编号和时间段。位置按画面校正，尺寸为估算。",68,720,562,45,15.8f,soft);
   }
   for(int col=0;col<columns(c.category);col++)for(int row=0;row<rows(c.category,col);row++)
    item(cell(c.category,col,row),c.category,active,hover,c.navigate);
@@ -287,18 +310,26 @@ struct Pen7 {
   const Entry e[]={
    {L"移动   /   冲刺",L"W A S D    /    Shift"},{L"跳跃   ·   长按跳得更高",L"Space"},
    {L"环视   /   键盘转向",L"鼠标    /    Q  R"},{L"第三人称   /   调整距离",L"V    /    滚轮"},
+   {L"推拉门窗   /   左右拉窗帘",L"按住右键拖动"},
+   {L"吊扇调速   /   开关教学屏",L"右键上下拖    /    右键"},
+   {L"拿粉笔或板擦   /   自由写擦",L"按住右键移动"},
+   {L"板前换工具   /   写字时调粗细",L"滚轮    /    按住右键滚动"},
+   {L"撤销一笔   /   重做一笔",L"Ctrl + Z    /    Ctrl + Y"},
    {L"切换角色   /   切换导览分类",L"J    /    A  D"},
    {L"自由飞行   /   升至校园上空",L"G    /    Y"},{L"上升   /   下降",L"Space    /    C"},
    {L"飞行加速   /   精细移动   /   悬停",L"Shift    /    Z    /    X"},
    {L"晴天   /   雨天   /   雪天",L"F5    /    F6    /    F7"},{L"调整时间   /   自动昼夜",L"[    ]    /    P"},
    {L"踢球   /   复位足球",L"F    /    B"},{L"回到起点   /   步行引导",L"T    /    N"},
-   {L"隐藏界面   /   性能   /   全屏",L"F1    /    F3    /    F11"},
+   {L"界面 / 性能 / 全屏 / 拍照",L"F1   /   F3   /   F11   /   F12"},
+   {L"近拍   ·   对焦画面中央",L"Shift  +  F12"},
    {L"导览   /   环境   /   返回",L"M    /    K    /    Esc"}};
+  // Fit the entire key list between the tab and footer rules.
+  constexpr float top=236.f,pitch=(758.f-top)/std::size(e);
   for(int i=0;i<int(std::size(e));i++){
-   float y=240+i*37.25f;
-   label(e[i].title,69,y,367,37,17.9f,ink);
-   label(e[i].key,396,y,227,37,16.1f,i>=5&&i<=9?mint:soft,false,2);
-   if(i==4||i==7||i==9)line(68,y+37,627,y+37,0x3abccec7,1);
+   float y=top+i*pitch;
+   label(e[i].title,69,y,367,pitch,17.9f,ink);
+   label(e[i].key,396,y,227,pitch,16.1f,(i>=4&&i<=8)||(i>=10&&i<=14)?mint:soft,false,2);
+   if(i==3||i==8||i==12||i==14)line(68,y+pitch,627,y+pitch,0x3abccec7,1);
   }
  }
  void menuScreen(const Control7&c,int active,int hover,bool used,float w,float h){
@@ -335,7 +366,7 @@ struct Pen7 {
  }
  void hudScreen(const Control7&c,int active,int left,int clock,int level,bool used,int alt,int speed,float w,float h){
   float top=(900-h)*.5f,bottom=top+h;
-  const bool expanded=!c.locked||c.arrived>0||c.notice>0||c.avatarNotice>0;
+  const bool expanded=!c.locked||c.arrived>0||c.notice>0||c.avatarNotice>0||c.photoNotice>0;
   // No separate floating cards: a subtle corner veil protects white text.
   fade(0,top,w,expanded?127:95,expanded?0x8e071723:0x62071723,0x0009161d,true);
   bool night=c.sky.clock()<360||c.sky.clock()>=1100;
@@ -343,7 +374,10 @@ struct Pen7 {
   shadowLabel(clockText(c.sky.clock()).c_str(),75,top+28,72,37,19,ink,true,0,true);
   line(146,top+39,146,top+55,0x87eae9dc,1);
   shadowLabel(names[active],165,top+26,358,41,18.6f,ink,true);
-  if(c.fly){
+  if(c.photoNotice>0){
+   shadowLabel(c.photoFailed?L"照片保存失败，请检查 Photos 文件夹的写入权限":L"照片已保存到播放器目录下的 Photos 文件夹",
+               42,top+63,610,35,17.f,mint,true);
+  }else if(c.fly){
    wchar_t t[96];std::swprintf(t,96,L"飞行   %d m     ·     %.1f m/s",alt,speed/10.f);
    shadowLabel(t,43,top+65,410,34,16.8f,ink,true);
   }else if(c.avatarNotice>0){
@@ -354,14 +388,59 @@ struct Pen7 {
    std::wstring t=std::wstring(weatherName(c.sky.weather))+(c.sky.cycle?L"    时间流逝":L"")+rtTag+(c.sky.adaptive?L"    动态分辨率":L"");
    shadowLabel(t.c_str(),42,top+63,490,35,16.f,ink);
   }
-  if(c.locked&&!c.menu&&!c.fly){
-   disk(w*.5f,450,2.6f,0x7c09202a);disk(w*.5f,450,1.37f,0xdcfdf8e9);
+  if((c.locked||c.fixtures.prompt())&&!c.menu&&!c.fly){
+   bool rubbing=c.fixtures.eraser.contact>=0;
+   if(!rubbing){disk(w*.5f,450,2.6f,0x7c09202a);disk(w*.5f,450,1.37f,0xdcfdf8e9);}
+   if(c.fixtures.prompt()){
+    float x=w*.5f;bool blocked=c.fixtures.blocked>0;
+    unsigned accent=blocked?0xffffb599:0xffffdc87;
+    if(!rubbing){ring(x,450,7.3f,0xb00b1f24,3.5f);ring(x,450,7.3f,accent,1.8f);}
+    auto& f=c.fixtures;
+    int k=(f.held>=0?f.held:f.aim)%fixtures12::Count;
+    if(!blocked&&(k==fixtures12::Blackboard||k==fixtures12::Mural)){
+     float y=bottom-107;
+     static constexpr unsigned colour[]={0xff739bc1,0xfffffbed,0xffffd65d,0xffff8c9e,0xff78cfff};
+     static constexpr const wchar_t* names[]={L"板擦",L"白粉笔",L"黄粉笔",L"粉色粉笔",L"蓝粉笔"};
+     static constexpr const wchar_t* widths[]={L"细",L"中",L"粗"};
+     int tool=f.shownTool();
+     box(x-249,y,498,46,0xe70b1c22,14,0x558fb5b6);
+     for(int j=0;j<5;++j){
+      float px=x-224+27*j;
+      if(j)disk(px,y+23,6.3f,colour[j]);
+      else{box(px-7,y+18,14,10,colour[0],2);line(px-5,y+26,px+5,y+26,0xffc1deee,1.6f);}
+      if(j==tool)ring(px,y+23,10.5f,accent,1.65f);
+     }
+     std::wstring name=names[tool];
+     if(tool&&!f.onTray){name+=L" · ";name+=widths[f.nib];}
+     label(name.c_str(),x-99,y,103,46,16.4f,accent,true,1);
+     line(x+12,y+13,x+12,y+33,0x648fb5b6,1);
+     const wchar_t* hint=f.boardHeld()?
+       (rubbing?(tool?L"滚轮调粗细    松开停笔":L"松开停擦    Ctrl + Z 撤销"):L"移到板面开始写擦"):
+       f.onTray?L"按住右键拿起，移到板面":(tool?L"按住右键写字    滚轮换色":L"按住右键擦除    滚轮换笔");
+     label(hint,x+17,y,224,46,16.1f,ink,true,1);
+    }else if(!blocked&&(fixtures12::isCurtain(k)||k==fixtures12::Fan)){
+     bool fan=k==fixtures12::Fan;int pct=f.percent();
+     float y=bottom-107;
+     box(x-197,y,394,46,0xe70b1c22,14,0x558fb5b6);
+     label(fan?L"吊扇":(fixtures12::curtainSide(k)<0?L"左帘":L"右帘"),x-187,y,59,46,17.f,accent,true,1);
+     label(fan?L"按住右键  上快下慢":L"按住右键  左右拉动",x-127,y,161,46,16.f,ink,true,1);
+     line(x+50,y+23,x+129,y+23,0x665f8086,4.f);
+     if(pct)line(x+50,y+23,x+50+.79f*pct,y+23,accent,4.f);
+     disk(x+50+.79f*pct,y+23,4.1f,ink);
+     auto percent=std::to_wstring(pct)+L"%";
+     label(percent.c_str(),x+134,y,54,46,16.f,ink,true,1,true);
+    }else{
+     box(x-104,478,208,38,0xda0b1c22,12,0x558fb5b6);
+     if(!blocked)label(k==fixtures12::Display?L"右键":L"按住右键",x-99,478,94,38,16.f,accent,true,1);
+     label(c.fixtures.label(),x-(blocked?104:6),478,blocked?208:101,38,17.f,blocked?accent:ink,true,1);
+    }
+   }
   }
   if(!c.locked||c.fly||c.p.nearBall||c.navigate>=0||c.arrived>0){
    fade(0,bottom-110,w,110,0x00091c25,0xb8081922,true);
   }
   if(!c.locked){
-   shadowLabel(L"单击环视     ·     WASD  移动",43,bottom-77,375,52,18.3f,ink,true);
+   shadowLabel(L"单击环视    ·    WASD  移动    ·    右键交互",43,bottom-77,460,52,18.3f,ink,true);
   }else if(c.fly){
    shadowLabel(L"空格 / C   升降      Shift   加速      Z   微调      X   悬停",43,bottom-74,680,45,16.4f,ink);
   }else if(c.p.nearBall){

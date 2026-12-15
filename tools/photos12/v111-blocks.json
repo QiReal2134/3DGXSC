@@ -1,0 +1,194 @@
+{
+  "ash.png": [
+    "019617bd4f8bbb7959eee1c9a5fb7f07f0be4303854d9848ca31221921f6e516",
+    0
+  ],
+  "bark.jpg": [
+    "4a507d9116f22025f43c4775696d6f9c30f5e25634d220ba1341bb6a4bf6aa17",
+    0
+  ],
+  "bark_n.jpg": [
+    "6fffebafcb6e758569a3f49ce19e7745900b7731a7ba1d00b19e7208f449152f",
+    0
+  ],
+  "blacktop.jpg": [
+    "91fbd090babc31f76f516aa225688a3b9040d3a79095fdf615b70a533f0dbcc2",
+    0
+  ],
+  "blacktop_n.jpg": [
+    "21dc2313bc7ceb338a58c19102060bb880e9b6aca41435f38171d59551655828",
+    0
+  ],
+  "campus.light": [
+    "59b632113993bfae4c03ea20c4dfcaa76bf937af23a003b0c943c7a8a6bccdaf",
+    150994952
+  ],
+  "campus.mesh": [
+    "3f2f93f9706fdae19e6350aa72998a1d598c6881d54ed462e2330b7ad7844fbc",
+    253483172
+  ],
+  "caustic.jpg": [
+    "7b60ab180d8f6b55cc4b8c3e6d21f1c74798c4d85972a3ce2c524638ab694c56",
+    0
+  ],
+  "chalk.jpg": [
+    "9161568b7fd33fb8102e9146931a6c49046c874a084715de96c066d8811bd1a4",
+    0
+  ],
+  "chalk_n.jpg": [
+    "fdad1ebe11e82af48e66b95e0e7a51e0f7c5554a5b285042d743d3da6aaa2f0b",
+    0
+  ],
+  "epdm.jpg": [
+    "20781e25e8af47364d3ddc3ba9c0d6c15fddcb8e128a55d3683d44e1df7d49fc",
+    0
+  ],
+  "epdm_n.jpg": [
+    "e29fe8916909865df0e3ea8375b4b56223492aa24434c63b9791f888755802f2",
+    0
+  ],
+  "footways.bin": [
+    "6b729475d30e35f62feff3b478cda1ba4f679d62915186452bb40a3c9caa97b2",
+    12307400
+  ],
+  "goal.png": [
+    "194b0006a4d5e9a90521613bef28030398edaf0b50b19f1e254e4fc91abe1fc3",
+    0
+  ],
+  "granite.jpg": [
+    "81db1cab05541afd060a62006aae4a83a3489274561b79ecd82497fcf692e727",
+    0
+  ],
+  "granite_n.jpg": [
+    "d78bb2deaa17e05dfb804ebe80834dfb487cfb7ffd4d7a8cb30a30942aff98c5",
+    0
+  ],
+  "grass.jpg": [
+    "c5d9b204999bd122cdb1ee550464f700417f879e1a79c433d3360503f4781770",
+    0
+  ],
+  "grass_n.jpg": [
+    "9f7ca89e8dbad0852ddd1637beee59195fcfb5919fed5afe726c10e7a13085fe",
+    0
+  ],
+  "linen.jpg": [
+    "add3b2e913459763a32ba96b2675633a8cca4b40bdefce51404be0fa228e30dd",
+    0
+  ],
+  "linen_n.jpg": [
+    "528db80663692f706f5ff12643023ab3ff1fb412a9777dbeccb892984d792f54",
+    0
+  ],
+  "maple.jpg": [
+    "700f5c44768ef5b5616e94bd92d754ce819dd8404a3da3159a168a522fb1dc35",
+    0
+  ],
+  "maple_n.jpg": [
+    "f414a19b9e1b8138b3275e44c3c6abaac941c09eba446993b4f93689dc8b0943",
+    0
+  ],
+  "mesh.png": [
+    "1e11f13815b3f8f7c00b1bff76a9a102c099489af9a650d89e0ed6d7def4bfc3",
+    0
+  ],
+  "mosaic.jpg": [
+    "4f5f442d4b5eabc2ceff09b3694e01159acda323fb623a1e6da385962b4ac8bf",
+    0
+  ],
+  "mosaic_n.jpg": [
+    "e6ee46a7e317177da5ce69119ec58465ec8cb40b9dd75babf2dd2bea235b462b",
+    0
+  ],
+  "oak.jpg": [
+    "2f6f550238b4cd2ff58817dcf64f69d758619584e44c121049d80eb54a4a060e",
+    0
+  ],
+  "oak_n.jpg": [
+    "48b9f8c0fc1dab5acfe73ea5d46d429cc1650c5fe687cb12c4e745a4f8cc8eac",
+    0
+  ],
+  "panel.jpg": [
+    "874b981085df9b386d8a0094cbaaedbc12cd67192d99cba35cc3550f1a3c038f",
+    0
+  ],
+  "panel_n.jpg": [
+    "771c23aaf56e2bed6ecf1878aa8b8213b60fba7942aa0848bdbaf9cfe4e8f521",
+    0
+  ],
+  "pavers.jpg": [
+    "25f0d5b507e98f671bd208527536c179fbfbfca41e59002e51e6d5824092ec76",
+    0
+  ],
+  "pavers_n.jpg": [
+    "d9f999bf2ca11ce223c6d4d75bf7e808c0e905f5ffe075afa80ad3516cf01b30",
+    0
+  ],
+  "plaster.jpg": [
+    "157ac8159061bb2a99f6bcfb4dfacc079ef1ebec03203a1ed5ffc2da9ab338a1",
+    0
+  ],
+  "plaster_n.jpg": [
+    "d6b5c97d25946d80cd47a035e9c8bb16c8930ca3d6293c97129f52979659e983",
+    0
+  ],
+  "render.jpg": [
+    "8d3663a59311b30b8b1ce7c804e693b72f5a80ca5c2fbb58e85f85fa33acb084",
+    0
+  ],
+  "render_n.jpg": [
+    "05f4fbf705b2c6808763bc1f233079a74c0f8cb5a6ccde4454e9683b2f7099a7",
+    0
+  ],
+  "satin.jpg": [
+    "af0564a4ad6523343671adb49f587a0e68e827943661f02b4d02552042d12d77",
+    0
+  ],
+  "satin_n.jpg": [
+    "e0e9aa73e81c33e3a914313e72e690a654983f1f846bdc9208655824896adedc",
+    0
+  ],
+  "shrub.png": [
+    "ee835a1c7ca1458531eebc0325d5c4fcb6bb34ac2107ac669b549657468ad645",
+    0
+  ],
+  "stone.jpg": [
+    "9c8e85c407cb7583d7cb4e224d53e66a9088894b69b8882a318564986f9ceef3",
+    0
+  ],
+  "stone_n.jpg": [
+    "83fedede69832b109d038f3a945d0a4a373e8d754b7252c923cabc3319371454",
+    0
+  ],
+  "tile.jpg": [
+    "8807f6b9ea0fa94ec91e59ae1ff978ef24eb8d0a43899d3fbc31bc64fb77d947",
+    0
+  ],
+  "tile_n.jpg": [
+    "23f0bf6cf5ed66a4af5ffb7f191442027197ccb7d27e6bb472f95ce061efef10",
+    0
+  ],
+  "turf.jpg": [
+    "11e3ffbc99996820d4e81dee51b40c231a6d7f89ca60fc82448f5e0bfd357f74",
+    0
+  ],
+  "turf_n.jpg": [
+    "39580849a4e8f802a4054552caa2d74f62b813c70091e5816f6841630023ecd3",
+    0
+  ],
+  "wallBalcony.jpg": [
+    "623d6c21362ae8641eb6576ad3abb85dd8967ac81ef046d83b3fb0304cbaddc0",
+    0
+  ],
+  "wallFlat.jpg": [
+    "62f5a7b93c5bf33b5fd61d055075fff1c384e1988ecde2099b40fa141689237f",
+    0
+  ],
+  "wallSide.jpg": [
+    "a88e46e7f0f1b31769e83fe5a322d83b89e327b430e533137577921317d180fa",
+    0
+  ],
+  "water_n.jpg": [
+    "32622bfc399f400ea01d51906a94fbe4f3f81a997594dc410377995c9d95a823",
+    0
+  ]
+}

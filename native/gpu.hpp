@@ -15,20 +15,22 @@ inline string utf7(const std::wstring&w){
  WideCharToMultiByte(CP_UTF8,0,w.c_str(),int(w.size()),s.data(),n,nullptr,nullptr);return s;
 }
 #include "frame_budget.hpp"
-struct Buffer7 {Tex7 tex;RT7 color;SR7 srv;DS7 depth;};
+struct Buffer7 {Tex7 tex,zTex;RT7 color;SR7 srv;DS7 depth;};
 struct GPU7{
  Budget9 budget;
  bool eligible=false;
  ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;ComPtr<IDXGISwapChain> swap;
  ComPtr<ID3D11InputLayout> layout;
- VS7 flatVS,worldVS,shadowVS,movingVS,coverVS,weatherVS;PS7 skyPS,worldPS,bouncePS,shadowPS,finishPS,contactPS,weatherPS;
- Buffer7 outdoorViews[4],moving,contactLight,cover;
+ VS7 bladesVS,flatVS,worldVS,shadowVS,movingVS,coverVS,weatherVS;PS7 bladesPS,skyPS,worldPS,bouncePS,shadowPS,finishPS,contactPS,weatherPS,temporalPS,meterPS;
+ PS7 scatterPS;
+ Buffer7 outdoorViews[5],moving,contactLight,cover,filmHistory[2],meterHistory[2],highlight;
+ u32 filmFrames=0;
  ComPtr<ID3D11RasterizerState> raster,sunRaster;
  ComPtr<ID3D11DepthStencilState> zWrite,zRead,zSun,zOff;
  ComPtr<ID3D11BlendState> translucent,coverage;
- ComPtr<ID3D11SamplerState> textile,clamp,compare;
+ ComPtr<ID3D11SamplerState> textile,clamp,compare,panorama;
  Archive7 files;
- Buffer7 frame,hdr,resolved,mirror,shadow,cubemap,overlay;
+ Buffer7 frame,hdr,resolved,mirror,shadow,skyline,cubemap,overlay,opaque;
  RT7 cubeFaces[6];
  SR7 white;
  const DXGI_FORMAT fp=DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -68,7 +70,8 @@ struct GPU7{
  void makeStates(){
   #define DXVS(name) check7(dev->CreateVertexShader(shaders7::name,sizeof(shaders7::name),nullptr,name.GetAddressOf()),#name)
   #define DXPS(name) check7(dev->CreatePixelShader(shaders7::name,sizeof(shaders7::name),nullptr,name.GetAddressOf()),#name)
-  DXVS(coverVS);DXVS(weatherVS);DXPS(weatherPS);DXVS(movingVS);DXPS(contactPS);DXVS(flatVS);DXVS(worldVS);DXVS(shadowVS);DXPS(worldPS);DXPS(bouncePS);DXPS(shadowPS);DXPS(skyPS);DXPS(finishPS);
+  DXVS(bladesVS);DXPS(bladesPS);DXVS(coverVS);DXVS(weatherVS);DXPS(weatherPS);DXVS(movingVS);DXPS(contactPS);DXVS(flatVS);DXVS(worldVS);DXVS(shadowVS);DXPS(worldPS);DXPS(bouncePS);DXPS(shadowPS);DXPS(skyPS);DXPS(temporalPS);DXPS(meterPS);DXPS(finishPS);
+  DXPS(scatterPS);
   #undef DXVS
   #undef DXPS
   D3D11_INPUT_ELEMENT_DESC element[]={{"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
@@ -95,6 +98,9 @@ struct GPU7{
   check7(dev->CreateSamplerState(&sm,textile.GetAddressOf()),"Anisotropic sampler");
   sm.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;sm.AddressU=sm.AddressV=sm.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
   check7(dev->CreateSamplerState(&sm,clamp.GetAddressOf()),"Bilinear sampler");
+  sm.AddressU=D3D11_TEXTURE_ADDRESS_WRAP;
+  check7(dev->CreateSamplerState(&sm,panorama.GetAddressOf()),"Sky sampler");
+  sm.AddressU=D3D11_TEXTURE_ADDRESS_CLAMP;
   sm.Filter=D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;sm.ComparisonFunc=D3D11_COMPARISON_LESS_EQUAL;
   check7(dev->CreateSamplerState(&sm,compare.GetAddressOf()),"Shadow sampler");
  }
@@ -112,13 +118,14 @@ struct GPU7{
   D3D11_TEXTURE2D_DESC d{};d.Width=w;d.Height=h;d.ArraySize=1;d.MipLevels=1;d.Format=sampled?DXGI_FORMAT_R32_TYPELESS:DXGI_FORMAT_D32_FLOAT;
   d.SampleDesc.Count=sample;d.BindFlags=D3D11_BIND_DEPTH_STENCIL|(sampled?D3D11_BIND_SHADER_RESOURCE:0);
   Tex7 dep;check7(dev->CreateTexture2D(&d,nullptr,dep.GetAddressOf()),"Depth texture");
+  b.zTex=dep;
   D3D11_DEPTH_STENCIL_VIEW_DESC ds{};ds.Format=DXGI_FORMAT_D32_FLOAT;ds.ViewDimension=sample>1?D3D11_DSV_DIMENSION_TEXTURE2DMS:D3D11_DSV_DIMENSION_TEXTURE2D;
   check7(dev->CreateDepthStencilView(dep.Get(),&ds,b.depth.ReleaseAndGetAddressOf()),"Depth view");
   if(sampled){D3D11_SHADER_RESOURCE_VIEW_DESC s{};s.Format=DXGI_FORMAT_R32_FLOAT;s.ViewDimension=sample>1?D3D11_SRV_DIMENSION_TEXTURE2DMS:D3D11_SRV_DIMENSION_TEXTURE2D;if(sample==1)s.Texture2D.MipLevels=1;
    check7(dev->CreateShaderResourceView(dep.Get(),&s,b.srv.GetAddressOf()),"Readable depth");}
  }
- void makeTarget(Buffer7& b,u32 w,u32 h,u32 sample=1,bool mips=false,bool cube=false){
-  D3D11_TEXTURE2D_DESC d{};d.Width=w;d.Height=h;d.ArraySize=cube?6:1;d.MipLevels=mips?0:1;d.Format=fp;
+ void makeTarget(Buffer7& b,u32 w,u32 h,u32 sample=1,bool mips=false,bool cube=false,u32 levels=0){
+  D3D11_TEXTURE2D_DESC d{};d.Width=w;d.Height=h;d.ArraySize=cube?6:1;d.MipLevels=mips?levels:1;d.Format=fp;
   d.SampleDesc.Count=sample;d.BindFlags=D3D11_BIND_RENDER_TARGET|(mips?D3D11_BIND_SHADER_RESOURCE:0);
   d.MiscFlags=(mips?D3D11_RESOURCE_MISC_GENERATE_MIPS:0)|(cube?D3D11_RESOURCE_MISC_TEXTURECUBE:0);
   check7(dev->CreateTexture2D(&d,nullptr,b.tex.ReleaseAndGetAddressOf()),"Linear colour buffer");
@@ -131,7 +138,9 @@ struct GPU7{
   if(mips)check7(dev->CreateShaderResourceView(b.tex.Get(),nullptr,b.srv.ReleaseAndGetAddressOf()),"Scene texture");
  }
  void makeFixed(){
+  for(auto& meter:meterHistory)makeTarget(meter,1,1,1,true);
   makeDepth(cover,coverDim,coverDim,1,true);makeDepth(shadow,shadowDim,shadowDim,1,true);makeDepth(moving,768,768,1,true);
+  makeDepth(skyline,shadowDim/2,shadowDim/2,1,true);
   makeTarget(cubemap,cubeDim,cubeDim,1,true,true);makeDepth(cubemap,cubeDim,cubeDim);
   D3D11_TEXTURE2D_DESC desc{};cubemap.tex->GetDesc(&desc);
   for(auto& probe:outdoorViews){
@@ -146,23 +155,27 @@ struct GPU7{
   check7(dev->CreateShaderResourceView(t.Get(),nullptr,white.GetAddressOf()),"Default colour view");
  }
  void unbind(){
-  ctx->OMSetRenderTargets(0,nullptr,nullptr);ID3D11ShaderResourceView* empty[18]{};ctx->PSSetShaderResources(0,18,empty);ctx->VSSetShaderResources(16,1,empty);
+  ctx->OMSetRenderTargets(0,nullptr,nullptr);ID3D11ShaderResourceView* empty[31]{};ctx->PSSetShaderResources(0,31,empty);ctx->VSSetShaderResources(16,1,empty);
  }
  void resize(u32 w,u32 h){
   if(!w||!h||(w==W&&h==H))return;
-  unbind();frame={};hdr={};resolved={};mirror={};contactLight={};
+  unbind();frame={};hdr={};opaque={};resolved={};mirror={};contactLight={};highlight={};
+  filmFrames=0;for(auto& tex:filmHistory)tex={};
   if(W)check7(swap->ResizeBuffers(0,w,h,DXGI_FORMAT_UNKNOWN,0),"Resize player window");
   W=w;H=h;
   // Output and interface track the window. HDR is allocated once at the
-  // 1080p envelope; quality changes only modify the active viewport.
-  float cap=std::min(1.f,std::min(1920.f/W,1080.f/H));
+  // native size up to a UHD pixel budget, including ultrawide windows.
+  // Above that budget keep the aspect ratio and bound VRAM use.
+  float cap=std::min(1.f,std::sqrt((3840.f*2160.f)/(float(W)*H)));
   iw=backW=std::max(2u,u32(W*cap+.5f));ih=backH=std::max(2u,u32(H*cap+.5f));
   mirrorW=std::max(2u,u32(backW*.75f+.5f));mirrorH=std::max(2u,u32(backH*.75f+.5f));
   check7(swap->GetBuffer(0,IID_PPV_ARGS(frame.tex.GetAddressOf())),"Screen buffer");
   check7(dev->CreateRenderTargetView(frame.tex.Get(),nullptr,frame.color.GetAddressOf()),"Screen view");
-  makeTarget(hdr,backW,backH,aa);makeDepth(hdr,backW,backH,aa,aa>1);makeTarget(resolved,backW,backH,1,true);
+  makeTarget(hdr,backW,backH,aa);makeDepth(hdr,backW,backH,aa,true);makeDepth(opaque,backW,backH,aa,true);makeTarget(resolved,backW,backH,1,true,false,2); // transmission LOD <= 0.615
+  for(auto& tex:filmHistory)makeTarget(tex,backW,backH,1,true);
+  makeTarget(highlight,(backW+1)/2,(backH+1)/2,1,true);
   makeTarget(mirror,mirrorW,mirrorH,1,true);makeDepth(mirror,mirrorW,mirrorH);
-  D3D11_TEXTURE2D_DESC l{};l.Width=mirrorW;l.Height=mirrorH;l.ArraySize=1;l.MipLevels=1;l.Format=DXGI_FORMAT_R16G16_FLOAT;
+  D3D11_TEXTURE2D_DESC l{};l.Width=(backW+1)/2;l.Height=(backH+1)/2;l.ArraySize=1;l.MipLevels=1;l.Format=DXGI_FORMAT_R16G16_FLOAT;
   l.SampleDesc.Count=1;l.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
   check7(dev->CreateTexture2D(&l,nullptr,contactLight.tex.GetAddressOf()),"Contact visibility");
   check7(dev->CreateRenderTargetView(contactLight.tex.Get(),nullptr,contactLight.color.GetAddressOf()),"Contact target");

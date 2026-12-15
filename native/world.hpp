@@ -166,5 +166,13 @@ struct RayTree7 {
  }
 };
 inline RayTree7 physics7[7];
-inline float ray7(int room,V3 origin,V3 unitDir,float maxDist,float minDist=.001f){return physics7[room].hit(origin,unitDir,maxDist,minDist);}
+// Moving classroom leaves have their own small BVH. Never rebuild the campus
+// or leave the original, open leaf in the static collision mesh.
+inline RayTree7 fixturePhysics;
+inline float ray7(int room,V3 origin,V3 unitDir,float maxDist,float minDist=.001f){
+ float t=physics7[room].hit(origin,unitDir,maxDist,minDist);
+ if(!room&&!fixturePhysics.nodes.empty())
+  t=std::min(t,fixturePhysics.hit(origin,unitDir,std::min(maxDist,t),minDist));
+ return t;
+}
 

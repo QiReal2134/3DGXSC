@@ -60,10 +60,69 @@ void physics(){
  std::cout<<"drone glide x="<<hover.x<<" lift coast="<<hover.y-topY<<" hover drift=0 m (4s) brake OK\n";
  for(int fps:{30,60,120}){
   B b=at(0,-1.5f);for(int i=0;i<fps;i++)b.step(1.f/fps,0,1,false,false);std::cout<<fps<<" Hz distance="<<-b.feet.z-1.5f<<"\n";
-  demand(std::abs((-b.feet.z-1.5f)-2.533f)<.025f,"frame rate independence");
+  demand(std::abs((-b.feet.z-1.5f)-2.572f)<.012f,"frame rate independence");
+  for(bool run:{false,true}){
+   B q=at(0,-1.5f);for(int i=0;i<fps;i++)q.step(1.f/fps,0,1,run,false);
+   auto reverse=q;float before=q.feet.z;
+   for(int i=0;i<18;i++){q.step(1.f/120,0,0,false,false);reverse.step(1.f/120,0,-1,run,false);}
+   float coast=before-q.feet.z;
+   std::cout<<"release "<<(run?"run":"walk")<<" coast="<<coast<<" reverse="<<reverse.velocity.z<<"\n";
+   demand(q.speed<.001f&&coast>.025f&&coast<(run?.33f:.08f)&&reverse.velocity.z>0,"release and reversal");
+  }
  }
  std::cout<<"PASS analytic collision, acceleration, jump, buffered input, lift and precision hover\n";
  physics7[0]={};
+}
+void closeContact(){
+ auto& tree=physics7[0];tree={};
+ plane({-4,0,-4},{4,0,-4},{4,0,4},{-4,0,4});
+ // A 12x12 mm obstruction between the old camera cross's five rays.
+ plane({.055f,1.701f,1.73f},{.067f,1.701f,1.73f},{.067f,1.713f,1.73f},{.055f,1.713f,1.73f});
+ plane({-.6f,.172f,-.37f},{.6f,.172f,-.37f},{.6f,.172f,-1},{-.6f,.172f,-1});
+ plane({.255f,0,-.95f},{.255f,0,.58f},{.255f,1.6f,.58f},{.255f,1.6f,-.95f});
+ tree.build();B p;p.feet={};p.viewH=0;p.yaw=p.heading=p.tilt=0;p.first=false;
+ auto camera=p.camera(1.f/60);
+ demand(camera.z>1.59f&&camera.z<1.65f,"off-axis camera collision");
+ p.yaw=PI7;float prior=p.lagDist;p.camera(.016f);
+ demand(p.lagDist>prior&&p.lagDist<prior+1,"unsafe camera boom release");
+ V3 foot=p.planted({.1f,0,-.25f},0,0,0),level=p.planted({-.1f,0,.012f},0,0,0);
+ demand(std::abs(foot.y-.172f)<.001f&&std::abs(level.y)<.001f,"two-level sole fit");
+ V3 elbow(.232f,1.06f,.02f),wrist(.268f,.82f,.058f),u(0,-1,0),l(0,-1,0);
+ p.fitArm({.153f,1.35f,.002f},elbow,wrist,u,l);
+ demand(elbow.x<=.187f&&wrist.x<=.205f,"wrist or elbow beyond wall");
+ std::cout<<"PASS thin camera obstacle z="<<camera.z<<" stepped shoes y="<<foot.y<<"/"<<level.y
+          <<" elbow/wrist x="<<elbow.x<<"/"<<wrist.x<<"\n";
+ tree={};
+}
+void ballContact(){
+ B spin;const V3 marker{0,1,0};
+ spin.rollBy({B::radius*PI7*.5f,0,0});
+ V3 quarter=spin.spinPoint(marker);
+ demand(len(quarter-V3(1,0,0))<.00001f,"incorrect rolling distance");
+ spin.shot={0,0,2};spin.shot={};
+ demand(len(quarter-spin.spinPoint(marker))<.00001f,"ball attitude snapped at stop");
+ spin.rollBy({0,0,.317f});spin.rollBy({0,0,-.317f});
+ spin.rollBy({-B::radius*PI7*.5f,0,0});
+ demand(len(spin.spinPoint(marker)-marker)<.00001f,"reversed displacement lost orientation");
+ for(int i=0;i<7200;i++)spin.rollBy({.019f,0,i%3?.017f:-.011f});
+ demand(std::abs(len(spin.spinPoint(marker))-1.f)<.00001f,"rolling basis drift");
+ spin.resetBall();demand(len(spin.spinPoint(marker)-marker)<.00001f,"ball reset orientation");
+ std::cout<<"PASS rolling charts: travel, rest, reversal, 7200 rotations and reset\n";
+ for(float side:{-1.f,1.f}){
+  auto shoot=[&](float x,float height){
+   B b;b.ball=B::world(x,24.9f*side,B::floorY+height);
+   b.shot=(B::world(0,side)-B::world(0,0))*23.f;
+   for(int i=0;i<12;i++)b.simulateBall(1.f/120);
+   return b;
+  };
+  B goal=shoot(0,.5f),post=shoot(2.614f,.5f),bar=shoot(0,2.154f);
+  std::cout<<"goal end "<<side<<" score="<<goal.score<<"/"<<post.score<<"/"<<bar.score
+           <<" post return="<<B::local(post.ball).z<<" bar return="<<B::local(bar.ball).z<<"\n";
+  demand(goal.score==1&&goal.resetIn>0,"unobstructed shot did not score");
+  demand(post.score==0&&side*B::local(post.ball).z<25.6f,"ball crossed solid post");
+  demand(bar.score==0&&side*B::local(bar.ball).z<25.6f,"ball crossed crossbar");
+ }
+ std::cout<<"PASS two goals, uprights, crossbars and free shots\n";
 }
 void map(const char* path){
  Archive7 ar;ar.open(path);auto data=ar.read("campus.mesh");
@@ -80,7 +139,7 @@ void map(const char* path){
 int main(int ac,char**av){
  std::cout.setf(std::ios::unitbuf);
  try{
-  physics();map(ac>1?av[1]:"build/Campus.gxp");Control7 c;c.open(true);
+  physics();closeContact();map(ac>1?av[1]:"build/Campus.gxp");ballContact();Control7 c;c.open(true);
   for(int i=0;i<B::destinations;i++){
    c.visit(i);V3 a=c.p.feet;float floor=c.p.groundAt(a);
    demand(std::abs(floor-a.y)<.05f&&c.p.safe(a),"unsafe station");

@@ -29,3 +29,8 @@
 .env.*
 Thumbs.db
 .DS_Store
+/Photos/
+/SHA256SUMS.txt
+*.obj
+*.o
+*.dxil

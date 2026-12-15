@@ -5,8 +5,8 @@ struct Sky9 {
  enum Kind {Clear,Rain,Snow};
  int weather=Clear;
  float minutes=9*60+20,rain=0,snow=0;
- bool cycle=false,rt=true,adaptive=true,cap=true;
- int rtQuality=2; // 0=Off, 1=Standard, 2=High, 3=Ultra
+ bool cycle=false,rt=false,adaptive=false,cap=true;
+ int rtQuality=0; // 0=Off, 1=Standard, 2=High, 3=Ultra
  float forcedScale=1.f;
  void setRT(int q){rtQuality=std::clamp(q,0,3);rt=rtQuality>0;}
  void cycleRT(){setRT((rtQuality+1)%4);}
@@ -35,12 +35,12 @@ struct Sky9 {
   float day=smooth(-.155f,.205f,d.y);
   float warm=(1-smooth(.04f,.47f,d.y))*smooth(-.24f,.042f,d.y);
   float cloud=limit7(rain*.93f+snow*.76f);
-  V3 sun=lerp7({1.46f,1.327f,1.19f},{1.94f,.803f,.345f},warm);
+  V3 sun=lerp7({1.59f,1.48f,1.365f},{2.12f,.922f,.401f},warm);
   sun*=smooth(-.02f,.185f,d.y)*(.68f+.32f*limit7(d.y*1.45f))*(1-.958f*cloud);
-  V3 fill=lerp7({.039f,.064f,.129f},{.353f,.453f,.605f},day);
+  V3 fill=lerp7({.039f,.064f,.129f},{.325f,.396f,.503f},day);
   fill=lerp7(fill,{.449f,.312f,.283f},warm*.71f);
-  fill=lerp7(fill,lerp7({.035f,.054f,.093f},{.385f,.455f,.525f},day),cloud);
-  V3 fog=lerp7({.045f,.073f,.145f},{.776f,.937f,1.108f},day);
+  fill=lerp7(fill,lerp7({.035f,.054f,.093f},{.43f,.487f,.547f},day),cloud);
+  V3 fog=lerp7({.045f,.073f,.145f},{.819f,.956f,1.142f},day);
   fog=lerp7(fog,{1.19f,.598f,.361f},warm*.76f);
   fog=lerp7(fog,lerp7({.045f,.071f,.115f},{.59f,.697f,.781f},day),cloud);
   return {d,sun,fill,fog,day,warm,cloud,d.y};

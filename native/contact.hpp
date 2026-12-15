@@ -40,8 +40,8 @@ inline Pair measure(V3 a,V3 b,const Triangle7&t){
  };
  edge(t.o,t.e);edge(t.o,t.f);edge(t.o+t.e,t.f-t.e);return r;
 }
-template<class Fn> inline void nearby(int room,V3 lo,V3 hi,Fn fn){
- const auto& tree=physics7[room];if(tree.nodes.empty())return;
+template<class Fn> inline void nearbyTree(const RayTree7& tree,V3 lo,V3 hi,Fn fn){
+ if(tree.nodes.empty())return;
  int stack[64];int n=1;stack[0]=0;
  while(n){
   auto& node=tree.nodes[stack[--n]];const auto& b=node.b;
@@ -49,6 +49,58 @@ template<class Fn> inline void nearby(int room,V3 lo,V3 hi,Fn fn){
   if(!node.n){stack[n++]=node.start;stack[n++]=node.start+1;continue;}
   for(int i=node.start;i<node.start+node.n;i++)fn(tree.tris[i]);
  }
+}
+template<class Fn> inline void nearby(int room,V3 lo,V3 hi,Fn fn){
+ nearbyTree(physics7[room],lo,hi,fn);
+ if(!room)nearbyTree(fixturePhysics,lo,hi,fn);
+}
+// The swept volume of a sphere is a capsule. A prefix of the centre
+// segment intersects the inflated triangle iff its minimum distance is <= r.
+// This predicate is monotone even for a thin corner or a grazing edge pair.
+struct Impact11 {float fraction=1;V3 normal{};bool hit=false;};
+inline Impact11 sweepTree(const RayTree7& tree,V3 start,V3 travel,float radius,float ignoreBelow){
+ Impact11 result;
+ float length=len(travel);if(length<1.e-7f||tree.nodes.empty())return result;
+ V3 inv;for(int i=0;i<3;i++)inv[i]=1.f/(std::abs(travel[i])<1.e-12f?1.e-12f:travel[i]);
+ int stack[64],count=1;stack[0]=0;const float rr=radius*radius;
+ while(count){
+  const auto& node=tree.nodes[stack[--count]];
+  Bounds7 box=node.b;box.mn-=V3(radius);box.mx+=V3(radius);
+  if(RayTree7::intersectBox(box,start,inv,0,result.fraction)>result.fraction)continue;
+  if(!node.n){stack[count++]=node.start;stack[count++]=node.start+1;continue;}
+  for(int i=node.start;i<node.start+node.n;i++){
+   const auto& t=tree.tris[i];
+   if(t.o.y+std::max(0.f,std::max(t.e.y,t.f.y))<=ignoreBelow)continue;
+   if(measure(start,start+travel*result.fraction,t).d2>rr)continue;
+   float lo=0,hi=result.fraction;
+   V3 begin=start-closest(start,t);
+   if(dot(begin,begin)<=rr){
+    // Never trap a joint, camera or ball which is already separating.
+    if(dot(travel,begin)>=-1.e-9f)continue;
+    hi=0;
+   }else{
+    // <= 0.2 mm positional error for normal camera and gameplay sweeps.
+    for(int j=0;j<17&&(hi-lo)*length>.00018f;j++){
+     float mid=(lo+hi)*.5f;
+     if(measure(start,start+travel*mid,t).d2>rr)lo=mid;else hi=mid;
+    }
+   }
+   V3 contact=start+travel*lo;
+   V3 delta=contact-closest(contact,t);
+   result.normal=dot(delta,delta)>1.e-14f?unit(delta):-travel/length;
+   result.fraction=lo;result.hit=true;
+   if(hi==0)return result;
+  }
+ }
+ return result;
+}
+inline Impact11 sweep(int room,V3 start,V3 travel,float radius,float ignoreBelow=-1.e8f){
+ auto hit=sweepTree(physics7[room],start,travel,radius,ignoreBelow);
+ if(!room&&!fixturePhysics.nodes.empty()){
+  auto moving=sweepTree(fixturePhysics,start,travel,radius,ignoreBelow);
+  if(moving.hit&&(!hit.hit||moving.fraction<hit.fraction))return moving;
+ }
+ return hit;
 }
 // Limit corrections along the incoming motion, so an imperfect spawn or a
 // legacy mesh seam cannot eject the player across an aisle. Normal motion

@@ -1,49 +1,85 @@
 #pragma once
-// A coarse 3D index of the campus's actual emissive fixtures. Each cell
-// keeps three closest lights, not a full-buffer loop over hundreds of bulbs.
-// Local irradiance is evaluated per visible surface in world space.
-struct Lamps9 {
- static constexpr int X=96,Y=12,Z=96,slots=3;
- static constexpr float cell=2.f,dy=3.f;
- std::vector<V4> emitters;
- SR7 table;
- void collect(const Material7& m,const GPUVertex7*v){
-  if(!m.has(LIT)||m.has(INTERIOR8|CITY7)||m.emission<1.35f||
+#include <map>
+// Reunite exported triangles at the UV/normal seams of each luminous solid.
+// The old 24-vertex assumption described only boxes. It split cylinders
+// into invented lamp positions and could span two unrelated fixtures.
+// Non-luminous trim, signs, indoor panels and sports canopy are separate.
+struct SiteLights11 {
+ struct Emitter {V4 source,shape;};
+ vector<Emitter> lights;
+ enum Form {Ceiling=0,Slanted=1,Lantern=2,InGround=3,Wall=4};
+ static constexpr int X=64,Y=12,Z=64;
+ void collect(const Material7& m,const GPUVertex7* v,const FaceIdx7* tri){
+  // The west link is open to the lightwell. Its canopy lenses use the
+  // exterior cells, even though the export groups it with the B1 finish.
+  // A green direction plaque clones b8Glow for appearance, not illumination.
+  if(!m.has(LIT)||m.has(CITY7)||(m.has(INTERIOR8)&&!m.pref("13W"))||
+     m.emission<1.35f||m.pref("05  ")||std::strstr(m.name," · exit13")||
      !(m.is("lamp")||m.is("b8Glow")||m.is("light")))return;
-  for(u32 i=0;i+24<=m.nv;i+=24){
-   Bounds7 b;for(u32 k=0;k<24;k++)b.add(v[i+k].p);
-   auto p=b.center();auto ext=b.halfs();float span=len(ext);
-   if(span>4.7f||p.y>25||p.y< -5.5f)continue;
-   bool skip=false;
-   for(auto& l:emitters){V3 d=l.xyz()-p;if(dot(d,d)<1.32f*1.32f){skip=true;break;}}
-   if(skip)continue;
-   float power=limit7((.38f+std::sqrt(span)*.9f)*(m.emission/2.85f),.53f,1.47f);
-   if(p.y<1.29f&&p.y>0.f)power*=.58f;
-   emitters.emplace_back(p,power);
+  vector<u32> parent(m.nv);std::iota(parent.begin(),parent.end(),0u);
+  auto root=[&](u32 a){
+   while(parent[a]!=a){parent[a]=parent[parent[a]];a=parent[a];}
+   return a;
+  };
+  auto merge=[&](u32 a,u32 b){a=root(a);b=root(b);if(a!=b)parent[std::max(a,b)]=std::min(a,b);};
+  std::map<std::array<int,3>,u32> vertex;
+  for(u32 j=0;j<m.nv;j++){
+   auto p=v[j].p;
+   std::array<int,3> xyz={int(std::round(p.x*5000)),int(std::round(p.y*5000)),int(std::round(p.z*5000))};
+   auto entry=vertex.emplace(xyz,j);if(!entry.second)merge(j,entry.first->second);
+  }
+  for(u32 j=0;j<m.nt;j++){
+   auto t=tri[j];merge(t.a,t.b);merge(t.a,t.c);
+  }
+  std::map<u32,Bounds7> components;
+  for(u32 j=0;j<m.nv;j++)components[root(j)].add(v[j].p);
+  for(const auto& node:components){
+   auto p=node.second.center(),h=node.second.halfs();
+   float span=len(h);
+   if(span<.009f||span>4.7f||p.y>25||p.y< -5.5f)continue;
+   Form form=h.y<.032f&&std::min(h.x,h.z)>h.y*.7f?(p.y< -3.85f?InGround:Ceiling):
+             h.x>.27f&&h.y>.16f&&h.z<.06f?Slanted:
+             h.y<.16f&&h.z>.055f?Lantern:Wall;
+   // Integrate area for flat strips and luminous span for lanterns.
+   // The signed flux also carries the cooler atrium/stair lens family.
+   float power=form==Ceiling?1.88f+3.75f*std::sqrt(4*h.x*h.z):
+               form==Slanted?3.92f:form==InGround?1.01f:form==Lantern?1.86f:1.25f+1.07f*span;
+   power*=m.emission/2.85f;
+   lights.push_back({{p,m.is("b8Glow")?-power:power},{h,float(form)}});
   }
  }
- void upload(ID3D11Device* dev){
-  vector<V4> grid(X*Y*Z*slots);
-  vector<float> scores(grid.size(),1e8f);
-  for(auto& e:emitters){
-   V3 p=e.xyz();int tx=int((p.x+96)/cell),tz=int((p.z+96)/cell),ty=int((p.y+6)/dy);
-   for(int z=std::max(0,tz-5);z<=std::min(Z-1,tz+5);z++)
-   for(int y=std::max(0,ty-3);y<=std::min(Y-1,ty+3);y++)
-   for(int x=std::max(0,tx-5);x<=std::min(X-1,tx+5);x++){
-    V3 delta=p-V3((x+.5f)*cell-96,(y+.5f)*dy-6,(z+.5f)*cell-96);
-    float d2=dot(delta,delta);if(d2>108)continue;
-    float cost=(.8f+d2)/e.w;V4 candidate=e;
-    int k=(y*Z*X+z*X+x)*slots;
-    for(int j=k;j<k+slots;j++)if(cost<scores[j]){
-      std::swap(cost,scores[j]);std::swap(candidate,grid[j]);
-    }
+ void append(vector<V4>& grid){
+  // Sparse lists, not nearest-light substitution: include an emitter in
+  // every cell reached by its falloff. No abrupt swap when crossing a bin.
+  const size_t start=grid.size();
+  grid.resize(start+X*Y*Z);
+  vector<vector<u32>> bins(X*Y*Z);
+  std::array<u32,5> families{};
+  for(u32 i=0;i<lights.size();i++){
+   const auto& light=lights[i];
+   auto p=light.source.xyz();int form=int(light.shape.w);families[form]++;
+   int x0=int((p.x+96)/3),z0=int((p.z+96)/3),y0=int((p.y+6)/3);
+   for(int y=std::max(0,y0-4);y<=std::min(Y-1,y0+4);y++)
+   for(int z=std::max(0,z0-4);z<=std::min(Z-1,z0+4);z++)
+   for(int x=std::max(0,x0-4);x<=std::min(X-1,x0+4);x++){
+    V3 d=p-V3(3*x-94.5f,3*y-4.5f,3*z-94.5f);
+    if((form==Ceiling&&d.y< -1.5f)||(form==InGround&&d.y>1.5f))continue;
+    auto distance=max7(abs7(d)-V3(1.5f),V3());
+    if(dot(distance,distance)<(form==Ceiling?105.f:form==Slanted?81.f:42.25f))
+     bins[(y*Z+z)*X+x].push_back(i);
    }
   }
-  D3D11_TEXTURE2D_DESC d{};d.Width=X*slots;d.Height=Z*Y;d.ArraySize=d.MipLevels=d.SampleDesc.Count=1;
-  d.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;d.Usage=D3D11_USAGE_IMMUTABLE;d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
-  D3D11_SUBRESOURCE_DATA init{grid.data(),UINT(d.Width*sizeof(V4)),0};Tex7 tex;
-  check7(dev->CreateTexture2D(&d,&init,tex.GetAddressOf()),"Campus lamp grid");
-  check7(dev->CreateShaderResourceView(tex.Get(),nullptr,table.GetAddressOf()),"Campus lamp atlas");
-  std::cout<<"Night lighting: "<<emitters.size()<<" fixture clusters; three lights per occupied cell\n";
+  size_t maxCount=0,filled=0;
+  for(size_t cell=0;cell<bins.size();cell++){
+   const auto& refs=bins[cell];if(refs.empty())continue;
+   maxCount=std::max(maxCount,refs.size());++filled;
+   grid[start+cell]={float(grid.size()),float(refs.size()),0,0};
+   for(auto j:refs){grid.push_back(lights[j].source);grid.push_back(lights[j].shape);}
+  }
+  if(grid.size()>=16777216u||maxCount>64)throw std::runtime_error("Campus emitter list overflow");
+  std::cout<<"Campus area lights: "<<lights.size()<<" connected lenses; ceiling "<<families[0]
+           <<", angled "<<families[1]<<", bollard "<<families[2]<<", uplight "<<families[3]
+           <<", wall "<<families[4]<<"; "<<filled<<" occupied cells, max "<<maxCount<<" candidates\n";
+  vector<Emitter>().swap(lights);
  }
 };

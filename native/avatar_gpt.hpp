@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <initializer_list>
+#include "studio.hpp"
 
 // Third-person draw mesh. Include after the host's V3 and walk7::Body.
 // Geometry is in metres. Local +X points right, +Y up, and -Z is forward.
@@ -27,6 +28,7 @@ struct Dim { float h,w,d,z; };
 struct Draw {
     Assembly& model;
     std::vector<Corner7>* target=nullptr;
+    void surface(unsigned id){piece(static_cast<Piece>(id));}
     void piece(Piece p){target=&model.meshes.at(static_cast<size_t>(p));}
     V3 origin;
     float c,s;
@@ -143,21 +145,22 @@ struct Draw {
 };
 
 struct Person:Draw {
+    const walk7::Body& rig;
     float move,run,air,kick,phase,cycle,swing,twist,bob,sway,lean;
     V3 pelvis{0,0,0};
     walk7::ClothResponse cloth;
-    Person(const walk7::Body& b,Assembly& dst):Draw(dst,b.feet,b.heading){
+    Person(const walk7::Body& b,Assembly& dst):Draw(dst,b.feet,b.heading),rig(b){
         model.begin();cloth=b.cloth;
         phase=b.stride;
         cycle=std::cos(phase);swing=std::sin(phase);
-        air=b.grounded?0.f:1.f;
-        move=smooth(b.speed/3.3f);
+        air=b.airBlend;
+        move=smooth(b.pace);
         run=smooth((b.speed-3.5f)/2.25f);
         float t=sat(1.f-b.kickDelay/.51f);
         kick=b.room==0&&b.kickDelay>0.f?std::sin(pi*std::sqrt(t)):0.f;
         move*=1.f-.69f*air;move*=1.f-.87f*kick;
         sway=.017f*cycle*move-.037f*kick+.015f*(1-move)*(1-air)*(1-kick);
-        bob=-move*(.015f+.021f*run+(.055f+.030f*run)*swing*swing)-.035f*air-.037f*kick;
+        bob=b.landDip*.56f-move*(.015f+.021f*run+(.055f+.030f*run)*swing*swing)-.035f*air-.037f*kick;
         lean=move*(.040f+.059f*run)+.036f*air-.036f*kick;
         twist=-.133f*move*swing+.189f*kick;
         pelvis=V3(sway,.898f+bob,0);

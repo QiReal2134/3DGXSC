@@ -2,13 +2,18 @@
 // Main translation unit provides Unicode Win32/WindowsX, world.hpp and locomotion.hpp.
 #include "daylight.hpp"
 #include "panel_geometry.hpp"
+#include "fixtures.hpp"
 
 struct Control7 {
     walk7::Body p;
+    fixtures12::RoomActions fixtures;
+    bool rightHeld=false;
+    int toolWheel=0,nibWheel=0;
     Sky9 sky;
     Flight9 drone;
     int page=0,category=0,focus=-1,navigate=-1;
-    bool guiding=false;
+    bool guiding=false,shootPhoto=false,photoFailed=false,focusPhoto=false;
+    float photoNotice=0;
     bool scrub=false,rtAvailable=false;
     float pendingX=0,pendingY=0,notice=0,avatarNotice=0,arrived=5;
     float uiScale()const{return std::min(width/1600.f,height/900.f);}
@@ -23,10 +28,10 @@ struct Control7 {
         if(scrub&&GetCapture()==hwnd)ReleaseCapture();
         page=(v+3)%3;focus=-1;scrub=false;
     }
-    void changeCategory(int v){category=(v+3)%3;focus=-1;}
+    void changeCategory(int v){category=(v+index8::categories)%index8::categories;focus=-1;}
     void action(int id){
         if(id>=0&&id<walk7::Body::destinations){choose(id);return;}
-        if(id>=index8::category&&id<index8::category+3){changeCategory(id-index8::category);return;}
+        if(id>=index8::category&&id<index8::category+index8::categories){changeCategory(id-index8::category);return;}
         if(id>=gxpanel7::tab&&id<gxpanel7::tab+3){changePage(id-gxpanel7::tab);return;}
         if(id>=gxpanel7::preset&&id<gxpanel7::preset+3){selectWeather(id-gxpanel7::preset);return;}
         switch(id){
@@ -53,7 +58,26 @@ struct Control7 {
     RECT windowed{0,0,1280,720};
     POINT restoreCursor{0,0};
 
+    void releaseRight(){
+        fixtures.release();rightHeld=false;nibWheel=0;
+    }
+    bool boardWheel(int delta){
+        if(!fixtures.boardHeld()&&(fixtures.held>=0||!fixtures.boardAim()||fixtures.onTray)){
+            toolWheel=0;return false;
+        }
+        int& wheel=fixtures.boardHeld()?nibWheel:toolWheel;
+        wheel+=delta;
+        int steps=wheel/WHEEL_DELTA;wheel%=WHEEL_DELTA;
+        if(fixtures.boardHeld()){
+            if(fixtures.tool&&steps){
+                fixtures.nib=std::clamp(fixtures.nib+steps,0,2);
+                fixtures.contact();
+            }
+        }else fixtures.tool=(fixtures.tool+5+steps%5)%5;
+        return true;
+    }
     void clearKeys(){
+        releaseRight();fixtures.aim=-1;fixtures.blocked=0;toolWheel=0;
         std::memset(down,0,sizeof down);
         p.stop();drone.stop();pendingX=pendingY=0;accumulator=0.f;
         if(scrub&&GetCapture()==hwnd)ReleaseCapture();scrub=false;
@@ -78,6 +102,7 @@ struct Control7 {
     void unlock(){
         if(!locked)return;
         locked=false;
+        if(hidden)return;
         ClipCursor(nullptr);
         SetCursor(LoadCursorW(nullptr,IDC_ARROW));
         if(hwnd&&GetForegroundWindow()==hwnd)SetCursorPos(restoreCursor.x,restoreCursor.y);
@@ -92,14 +117,29 @@ struct Control7 {
         clearKeys();menu=value;focus=-1;if(!value)guiding=false;
         if(menu)unlock();else lock();
     }
+    void turn(float dx,float dy,float sensitivity){
+        p.yaw=std::remainder(p.yaw-dx*sensitivity,2.f*PI7);
+        p.tilt=limit7(p.tilt+dy*sensitivity,p.first?-1.553f:-.72f,p.first?1.553f:1.12f);
+    }
     void look(float dx,float dy){
+        if(!dx&&!dy)return;
+        if(fixtures.mechanical()){fixtures.drag(dx,dy,p.feet);return;}
+        if(fixtures.boardHeld()){
+            // Process the actual stroke, including a short press/move/release
+            // between frames. No smoothing tail can erase after release.
+            int n=std::min(32,1+int(std::max(std::abs(dx),std::abs(dy))/24.f));
+            for(int i=0;i<n;++i){
+                turn(dx/n,dy/n,.00123f);
+                eye=p.camera(0);yaw=p.yaw;tilt=p.tilt;target();
+            }
+            return;
+        }
         pendingX+=dx;pendingY+=dy;
     }
     void filterView(float dt){
-        float a=1.f-std::exp(-dt*51.f),dx=pendingX*a,dy=pendingY*a;
+        float a=1.f-std::exp(-dt*108.f),dx=pendingX*a,dy=pendingY*a;
         pendingX-=dx;pendingY-=dy;
-        p.yaw=std::remainder(p.yaw-dx*.00223f,2.f*PI7);
-        p.tilt=limit7(p.tilt+dy*.00223f,p.first?-1.553f:-.72f,p.first?1.553f:1.12f);
+        turn(dx,dy,.00223f);
     }
     void visit(int i){
         bool resume=menu||locked;
@@ -153,6 +193,10 @@ struct Control7 {
         if(k<0||k>=256||repeat||down[k])return;
         down[k]=true;
         if(k==VK_F11){toggleScreen();return;}
+        if(k==VK_F12){
+            if(!menu){shootPhoto=true;focusPhoto=down[VK_SHIFT]||down[VK_LSHIFT]||down[VK_RSHIFT];}
+            return;
+        }
         if(k==VK_ESCAPE){if(!menu)changePage(0);pause(!menu);return;}
         if(k=='M'||k=='K'||k=='H'){
             int next=k=='H'?2:k=='K'?1:0;
@@ -186,16 +230,24 @@ struct Control7 {
             }
             return;
         }
+        if((k=='Z'||k=='Y')&&(down[VK_CONTROL]||down[VK_LCONTROL]||down[VK_RCONTROL])){
+            if(!fly&&!rightHeld){
+                target();
+                if(fixtures.boardAim()&&!fixtures.onTray)fixtures.eraser.restore(fixtures.aim,k=='Y');
+            }
+            return; // Ctrl+Y never switches to the overhead camera.
+        }
         switch(k){
             case 'J':
                 if(fly)freeCamera();
+                releaseRight();
                 p.cycleAvatar();p.first=false;p.lagDist=p.zoom;filterView(0);
                 avatarNotice=2.f;break;
             case 'G':freeCamera();notice=3;break;
             case 'Y':highView();break;
             case 'X':if(fly)drone.stop();break;
             case 'V':
-                if(!fly){p.first=!p.first;p.lagDist=p.zoom;filterView(0);}
+                if(!fly){releaseRight();p.first=!p.first;p.lagDist=p.zoom;filterView(0);}
                 break;
             case 'T':visit(p.active);break;
             case 'B':if(!p.room)p.resetBall();break;
@@ -203,6 +255,23 @@ struct Control7 {
             case VK_SPACE:if(!fly)p.jumpBuffer=walk7::Body::jumpWindow;break;
             default:break;
         }
+    }
+    V3 sight()const{
+        float ct=std::cos(tilt);
+        return {-std::sin(yaw)*ct,-std::sin(tilt),-std::cos(yaw)*ct};
+    }
+    void target(){
+        fixtures.aim=-1;
+        if(menu||minimized||fly||p.room||!fixtures.enabled){releaseRight();return;}
+        fixtures.aim=fixtures.pick(eye,p.feet+V3(0,walk7::Body::eye,0),sight());
+        fixtures.contact();
+    }
+    void rightClick(){
+        if(rightHeld||menu||minimized||fly||(!hidden&&GetForegroundWindow()!=hwnd))return;
+        rightHeld=true;
+        if(!locked)lock();
+        target();fixtures.begin(sight());
+        if(fixtures.held>=0)pendingX=pendingY=0;
     }
     void click(int x,int y){
         if(menu){
@@ -266,13 +335,16 @@ struct Control7 {
                 if(c.menu){c.focus=-1;if(c.scrub)c.timeline(GET_X_LPARAM(lp));}
                 return 0;
             case WM_LBUTTONUP:if(c.scrub){c.timeline(GET_X_LPARAM(lp));c.scrub=false;if(GetCapture()==h)ReleaseCapture();}return 0;
-            case WM_CAPTURECHANGED:c.scrub=false;break;
+            case WM_CAPTURECHANGED:c.scrub=false;c.releaseRight();break;
             case WM_LBUTTONDOWN:c.click(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;
+            case WM_RBUTTONDOWN:c.rightClick();return 0;
+            case WM_RBUTTONUP:c.releaseRight();return 0;
+            case WM_CONTEXTMENU:if(HWND(wp)==h)return 0;break;
             case WM_MOUSEWHEEL:
                 if(c.menu&&c.page==1)c.adjustTime(5*GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA);
                 else if(c.fly&&!c.menu){c.drone.cruise=limit7(c.drone.cruise*std::pow(1.15f,float(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA),2.f,15.f);c.notice=2;}
-                else if(!c.menu&&!c.fly&&!c.p.first)
-                    c.p.zoom=limit7(c.p.zoom-.54f*GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA,1.95f,9.2f);
+                else if(!c.menu&&!c.fly&&!c.boardWheel(GET_WHEEL_DELTA_WPARAM(wp))&&!c.p.first)
+                    c.p.zoom=limit7(c.p.zoom-(c.p.zoom<2.05f?.18f:.54f)*GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA,1.02f,9.2f);
                 return 0;
             case WM_KEYDOWN:c.keyDown((int)wp,(lp&(LPARAM(1)<<30))!=0);return 0;
             case WM_KEYUP:if(wp<256)c.down[wp]=false;return 0;
@@ -288,7 +360,7 @@ struct Control7 {
     void open(bool hide){
         hidden=hide;fullscreen=!hidden;quit=false;menu=false;
         HINSTANCE instance=GetModuleHandleW(nullptr);
-        const wchar_t* name=L"GXSC10.Native.Viewport";
+        const wchar_t* name=L"GXSC11.Native.Viewport";
         WNDCLASSEXW wc{};wc.cbSize=sizeof wc;wc.style=CS_HREDRAW|CS_VREDRAW;
         wc.lpfnWndProc=&Control7::proc;wc.hInstance=instance;
         wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=name;
@@ -307,7 +379,7 @@ struct Control7 {
         windowed.left=mi.rcWork.left+(w-ww)/2;windowed.top=mi.rcWork.top+(h-wh)/2;
         windowed.right=windowed.left+ww;windowed.bottom=windowed.top+wh;
         RECT r=hidden?RECT{0,0,1280,720}:mi.rcMonitor;
-        hwnd=CreateWindowExW(0,name,L"高新三初 · 校园漫游 10",WS_POPUP,
+        hwnd=CreateWindowExW(0,name,L"高新三初 · 校园漫游 13",WS_POPUP,
               r.left,r.top,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,this);
         if(!hwnd)throw std::runtime_error("Cannot create campus window");
         measure();p.first=true;visit(13);
@@ -327,7 +399,7 @@ struct Control7 {
         if(quit||!hwnd)return;
         dt=limit7(dt,0.f,.10f);
         if(!minimized)sky.tick(dt,menu);
-        if(!menu){notice=std::max(0.f,notice-dt);avatarNotice=std::max(0.f,avatarNotice-dt);arrived=std::max(0.f,arrived-dt);}
+        if(!menu){photoNotice=std::max(0.f,photoNotice-dt);notice=std::max(0.f,notice-dt);avatarNotice=std::max(0.f,avatarNotice-dt);arrived=std::max(0.f,arrived-dt);}
         if(!menu&&!minimized){
             if(locked&&!raw){
                 POINT here{},center=middle();
@@ -335,25 +407,29 @@ struct Control7 {
                     look(float(here.x-center.x),float(here.y-center.y));SetCursorPos(center.x,center.y);
                 }
             }
+            fixtures.flush();
             filterView(dt);
             float x=float(down['D']||down[VK_RIGHT])-float(down['A']||down[VK_LEFT]);
             float f=float(down['W']||down[VK_UP])-float(down['S']||down[VK_DOWN]);
             bool run=down[VK_SHIFT]||down[VK_LSHIFT]||down[VK_RSHIFT];
-            p.yaw=std::remainder(p.yaw+dt*1.92f*(float(down['Q'])-float(down['R'])),2.f*PI7);
+            if(!fixtures.mechanical())
+                p.yaw=std::remainder(p.yaw+dt*2.16f*(float(down['Q'])-float(down['R'])),2.f*PI7);
+            constexpr float fixed=1.f/120.f;
+            accumulator+=dt;
+            while(accumulator+1e-8f>=fixed){
+                fixtures.tick(fixed,p.feet);
+                if(!fly)p.step(fixed,x,f,run,down[VK_SPACE]);
+                accumulator-=fixed;
+            }
             if(fly){
                 float up=float(down[VK_SPACE]||down['E'])-float(down['C']||down[VK_CONTROL]);
                 drone.tick(eye,p.room,p.yaw,x,f,up,run,down['Z'],down['X'],dt);
                 p.simulateBall(dt);p.nearBall=false;
             }else{
-                constexpr float fixed=1.f/120.f;
-                accumulator+=dt;
-                while(accumulator+1e-8f>=fixed){
-                    p.step(fixed,x,f,run,down[VK_SPACE]);accumulator-=fixed;
-                }
                 eye=p.camera(dt);
             }
         }else if(!fly)eye=p.camera(0.f);
-        yaw=p.yaw;tilt=p.tilt;
+        yaw=p.yaw;tilt=p.tilt;target();
     }
     ~Control7(){unlock();if(hwnd)DestroyWindow(hwnd);}
 };

@@ -4,8 +4,9 @@
 // A navigation graph never moves the player. It describes both directions
 // of horizontal steps checked by the real character against the one campus BVH.
 namespace path8 {
-constexpr float scale=.32f, X0=-80.f,Z0=-86.f;
-constexpr int W=527,H=507,Cells=W*H;
+// Extend 36 columns west and 22 rows south without shifting previous cells.
+constexpr float scale=.32f, X0=-91.52f,Z0=-86.f;
+constexpr int W=563,H=529,Cells=W*H;
 inline int ix(float x){return int(std::lround((x-X0)/scale));}
 inline int iz(float z){return int(std::lround((z-Z0)/scale));}
 inline float wx(int x){return X0+scale*x;}
@@ -18,8 +19,11 @@ struct Grid {
  void index(){
   offset.assign(Cells+1,0);int last=-1;
   for(const auto&n:nodes){
-   int cell=ix(n.v.x)+iz(n.v.z)*W;
-   if(cell<last||cell<0||cell>=Cells||!std::isfinite(n.v.y))throw std::runtime_error("Unordered path cell");
+   if(!std::isfinite(n.v.x)||!std::isfinite(n.v.y)||!std::isfinite(n.v.z))throw std::runtime_error("Invalid path coordinate");
+   int x=ix(n.v.x),z=iz(n.v.z);
+   if(x<0||x>=W||z<0||z>=H)throw std::runtime_error("Path cell outside campus");
+   int cell=x+z*W;
+   if(cell<last)throw std::runtime_error("Unordered path cell");
    for(int i:n.edge)if(i< -1||i>=int(nodes.size()))throw std::runtime_error("Invalid walking edge");
    offset[cell+1]++;last=cell;
   }

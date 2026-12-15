@@ -8,9 +8,10 @@ inline void Person::arm(float side,float vy){
                   air*(.58f+.28f*sat(vy/6.7f));
     const float out=.192f+.058f*move+.193f*kick+.406f*air;
     const V3 shoulder=trunk(side*.156f,1.336f,.002f);
-    const V3 upper=V3(side*std::sin(out),-std::cos(a)*std::cos(out),-std::sin(a)*std::cos(out));
-    const V3 lower=safe(V3(side*(.045f-.107f*move+.116f*air),-std::cos(b),-std::sin(b)),upper);
-    const V3 elbow=shoulder+upper*.298f,wrist=elbow+lower*.255f;
+    V3 upper=V3(side*std::sin(out),-std::cos(a)*std::cos(out),-std::sin(a)*std::cos(out));
+    V3 lower=safe(V3(side*(.045f-.107f*move+.116f*air),-std::cos(b),-std::sin(b)),upper);
+    V3 elbow=shoulder+upper*.298f,wrist=elbow+lower*.255f;
+    rig.fitArm(shoulder,elbow,wrist,upper,lower);
     model.bind(side<0?11:14,shoulder); model.bind(side<0?12:15,elbow); model.bind(side<0?13:16,wrist);
     const V3 mid=safe(upper+lower,upper);
     Ring r[17];
@@ -31,28 +32,6 @@ inline void Person::arm(float side,float vy){
     r[14]=section(mix(elbow,wrist,.86f),lower,.037f,.038f);
     r[15]=section(mix(elbow,wrist,.994f),lower,.034f,.036f);
     r[16]=section(wrist,lower,.029f,.032f);
-    // The blue insert changes direction at the elbow, leaving a white wedge
-    // on each sleeve (0108, 0716 and 0737). Uneven folds break the silhouette.
-    const float length[]={0,.023f,.054f,.111f,.152f,.206f,.269f,.352f,.420f,.463f,.512f,.541f,.556f,.568f,.571f,.606f,.607f};
-    loft(17,16,r,[&](int i,int j,float x,float z){
-        const float shift[]={0,0,0,0,0,.08f,-.16f,-.47f,-.15f,.08f,.12f,.09f,.06f,.04f,0,0,0};
-        const float a0=shift[i]*side,co=std::cos(a0),si=std::sin(a0);
-        const float rx=x*co-z*si,rz=x*si+z*co;
-        const float along=side*x;
-        const float chevron=i==4?.025f*z:(i==6?-.058f*sat((along-.61f)*2.55f):i==8?.019f*along:0.f);
-        const float fold=.028f*std::sin(5.39f*j+1.63f*i+side);
-        float compression=.32f+.68f*sat(1.f-dot(upper,lower));
-        const float gather=std::max(0.f,1-std::abs(i-7)*.31f);
-        const float wave=side*cloth.cuff.x;
-        const float f=1+(i>2&&i<14?fold:0.f)+gather*(.048f*compression*sinf(3*j+2.5f*i)+.036f*wave*rz);
-        return r[i].o+(r[i].x*rx+r[i].z*rz)*f+upper*chevron;
-    },[&](int i,int j)->Colour{
-        if(i>=13)return i==13?0xCFDBE0:knit;
-        const float theta=2*pi*(j+.5f)/16.f,lat=side*std::cos(theta),front=std::sin(theta);
-        if(i<4)return ice;
-        if(i<6)return blue;
-        if(i<13&&lat>.02f&&front<.76f)return blue;
-        return ice;
-    },true,true,length,5);
+    studio::sleeve(*this,r,side,2);
     hand(side,wrist,lower);
 }

@@ -15,7 +15,7 @@ inline void Person::leg(float side,float vy){
     // Pivot on the extreme heel or toe of the actual outsole. At least one
     // foot contacts y=0 in all grounded poses, with no below-ground toe boxes.
     const float roll=(si>0.f?.069f:-.187f)*si;
-    const V3 base(side*(.101f+.007f*air)+sway*.18f,lift+roll,-advance);
+    const V3 base=rig.planted({side*(.101f+.007f*air)+sway*.18f,lift+roll,-advance},pitch,toe,lift);
     const V3 ankle=base+V3(std::sin(toe)*.082f*si,.082f*cs,std::cos(toe)*.082f*si);
     const V3 hip=pelvis+V3(side*.082f,0,side*twist*.055f);
     const V3 delta=ankle-hip,axis=safe(delta,V3(0,-1,0));
@@ -69,7 +69,9 @@ inline void Person::leg(float side,float vy){
         return v;
     },[&](int i,int j)->Colour{
         const float across=side*std::cos(2*pi*(j+.5f)/20);
-        if(i>=1&&i<=3&&across>.78f)return 0x429AC1;
+        if(i>=1&&i<14&&across>.94f)return i==12?0xA0CEDA:0x418BA9;
+        if(i>=1&&i<=3&&across>.78f)return 0x68B2CF;
+        if(i==14)return 0x4F7F9E;
         if(i>=14)return 0xDBE1E4;
         return i==13?0xE4E9EA:0xF5F6F6;
     },true,true,length,6);

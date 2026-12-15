@@ -25,7 +25,7 @@ struct ClothResponse {
     }
 };
 struct Body {
-    static constexpr int destinations=45;
+    static constexpr int destinations=51;
     static constexpr int avatarCount=3;
     int avatar=0;
     ClothResponse cloth{};
@@ -41,7 +41,24 @@ struct Body {
     float yaw=-1.57079633f, tilt=.035f, viewH=5.493f, zoom=6.3f, heading=0.f, speed=0.f, stride=0.f;
     bool grounded=true, first=true, nearBall=false;
     V3 feet{17.24f,5.493f,-19.37f}, ball{0.f,0.f,0.f};
-    float ballRoll=0.f;
+    // Persistent ball attitude. Reusing total distance with the *last*
+    // velocity axis made all the panels snap on a post rebound or stop.
+    V3 spinXYZ{};
+    float spinW=1.f;
+    void rollBy(V3 travel){
+        float distance=std::sqrt(travel.x*travel.x+travel.z*travel.z);
+        if(distance<1.e-8f)return;
+        float angle=.5f*distance/radius,w=std::cos(angle);
+        V3 xyz=V3(travel.z,0,-travel.x)*(std::sin(angle)/distance);
+        V3 v=spinXYZ*w+xyz*spinW+cross(xyz,spinXYZ);
+        float s=w*spinW-dot(xyz,spinXYZ);
+        float inv=1.f/std::sqrt(s*s+dot(v,v));
+        spinXYZ=v*inv;spinW=s*inv;
+    }
+    V3 spinPoint(V3 p)const{
+        V3 t=cross(spinXYZ,p)*2.f;
+        return p+t*spinW+cross(spinXYZ,t);
+    }
     float lagDist=6.3f, vy=0.f, jumpBuffer=0.f, resetIn=0.f, kickDelay=0.f;
     bool jumpHeld=false;
     V3 shot{0.f,0.f,0.f};
@@ -52,7 +69,8 @@ struct Body {
     static constexpr float jumpWindow=.135f;
     V3 velocity{};
     float grace=.085f, landDip=0,landSpeed=0,pace=0,airBlend=0;
-    void stop(){velocity={};speed=pace=jumpBuffer=0; jumpHeld=false;}
+    float runBlend=0;
+    void stop(){velocity={};speed=pace=jumpBuffer=runBlend=0; jumpHeld=false;}
     static constexpr float C=.935896824f, S=.352274233f;
 
     static float lo(float a,float b){return a<b?a:b;}
@@ -69,12 +87,12 @@ struct Body {
     }
     bool safe(V3 p)const{
         if(!room){
-            if(p.x>87.6f||p.x< -79.45f||p.z>74.73f||p.z< -85.2f)return false;
-            if(p.z> -21.f&&p.x< -84.5f+.344f*(p.z+21.f)){
-                // The open-air B1 terrace and its 1F stair extend to the west verge.
-                V3 f=local(p);
-                if(f.x< -39.34f||f.z< -26.65f||f.z>9.5f)return false;
-            }
+            // Match the surveyed base instead of cutting off the west road
+            // with a rectangular bound. The actual fence and kerb are mesh.
+            if(p.x>87.6f||p.z< -85.2f||p.z>(p.x<=25.f?81.4f:74.73f))return false;
+            const float west=p.z< -20.f? -91.f-(p.z+20.f)*(5.f/68.f):
+                p.z<77.f? -91.f+(p.z+20.f)*(33.f/97.f): -58.f+(p.z-77.f)*1.2f;
+            if(p.x<west+.25f)return false;
             // Roof barriers and upper classrooms use the real mesh, not the
             // old tennis-court-only boundary. The wet pool is below 1F.
             if(p.y< -1.5f){
@@ -94,36 +112,99 @@ struct Body {
         const float d=ray7(room,p+V3(0,up,0),V3(0,-1,0),up+down,.0002f);
         return d<=up+down?p.y+up-d:-1.e6f;
     }
+    V3 poseToWorld(V3 p)const{
+        float c=std::cos(heading),s=std::sin(heading);
+        return feet+V3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c);
+    }
+    // The animation rigs use the same outsole dimensions. Probe the footprint
+    // rather than placing both shoes on the floor below the pelvis. Solve the
+    // knees only after this adjustment, so the shin follows the raised ankle.
+    V3 planted(V3 base,float pitch,float toe,float lift)const{
+        if(physics7[room].nodes.empty())return base;
+        float ct=std::cos(toe),st=std::sin(toe),cp=std::cos(pitch),sp=std::sin(pitch);
+        float floor=-1.e6f;
+        if(grounded){
+            constexpr float sole[][2]={{0,-.187f},{-.043f,-.115f},{.043f,-.115f},
+                                      {-.049f,-.035f},{.049f,-.035f},{0,.069f},{0,0}};
+            for(const auto& q:sole){
+                V3 off(q[0]*ct+q[1]*cp*st,-sp*q[1],-q[0]*st+q[1]*cp*ct);
+                V3 probe=poseToWorld({base.x+off.x,0,base.z+off.z});
+                float h=groundAt(probe,stepHeight+.007f,stepHeight+.027f)-feet.y;
+                if(h>=-stepHeight-.01f&&h<=stepHeight+.005f)floor=hi(floor,h-off.y);
+            }
+            if(floor>-.8f){
+                float dy=floor-(base.y-lift);
+                base.y+=std::clamp(dy,-.115f,stepHeight+.012f)*(dy<0?limit7(1-lift*7.f):1.f);
+            }
+        }
+        // Test the forward and rear extremes of a pitched shoe against the
+        // next riser or a wall. An airborne kick still respects that wall.
+        for(float tip:{-.137f,.026f}){
+            float y=base.y-sp*tip+.057f;
+            V3 q(base.x+st*tip*cp,y,base.z+ct*tip*cp);
+            V3 start=poseToWorld({0,y,0}),path=poseToWorld(q)-start;
+            auto hit=contact9::sweep(room,start,path,.052f,feet.y-.006f);
+            if(hit.hit){
+                float f=std::max(0.f,hit.fraction-.002f);
+                base.x-=q.x*(1-f);base.z-=q.z*(1-f);
+            }
+        }
+        return base;
+    }
+    void fitArm(V3 shoulder,V3& elbow,V3& wrist,V3& upper,V3& lower)const{
+        if(physics7[room].nodes.empty())return;
+        auto cap=[&](V3 q,float r){
+            V3 origin=poseToWorld({0,q.y,0});
+            auto hit=contact9::sweep(room,origin,poseToWorld(q)-origin,r);
+            if(hit.hit){q.x*=hit.fraction;q.z*=hit.fraction;}
+            return q;
+        };
+        V3 e=cap(elbow,.069f);
+        wrist+=e-elbow;elbow=e;
+        V3 finger=wrist+lower*.127f;
+        wrist+=cap(finger,.053f)-finger;
+        wrist=cap(wrist,.051f);
+        if(len(elbow-shoulder)>.001f)upper=unit(elbow-shoulder);
+        if(len(wrist-elbow)>.001f)lower=unit(wrist-elbow);
+    }
     void ballPrompt(){
         const V3 d=feet-ball;
         nearBall=!room&&resetIn<=0.f&&kickDelay<=0.f&&dot(d,d)<2.07f*2.07f;
     }
     void resetBall(){
         ball=world(.87f,15.45f,restY);shot=V3(0,0,0);
-        ballRoll=resetIn=kickDelay=0.f;ballPrompt();
+        spinXYZ={};spinW=1.f;resetIn=kickDelay=0.f;ballPrompt();
     }
     Body(){resetBall();}
     void go(int i){
         struct Spot {V3 p;float a,t;int r;};
         static const Spot places[]={
             {world(0,17),fieldAngle,.32f,0}, {world(-8.5f,-4),1.93f,-.095f,0},
-            {{18,.35f,-31},pi/2,-.05f,0}, {{13.8f,-3.95f,3.6f},-pi/2,-.115f,0},
+            {{8.5f,.227f,-26.70f},1.06f,-.115f,0}, {{17.58f,-4.25f,2.63f},-pi/2,-.045f,0},
             {{84.6f,.174f,41},pi/2,-.145f,0}, {{53,.32f,-37},1.51f,-.068f,0},
-            {{-7,5.46f,-31},1.54f,-.03f,0}, {world(7.5f,10,20.89f,true),fieldAngle,.104f,0},
+            {{-11.71f,5.457f,-35.13f},.95f,-.035f,0}, {world(7.5f,10,20.89f,true),fieldAngle,.104f,0},
             {world(-7.7f,13,5.491f,true),0,-.035f,0}, {world(8.11f,28.05f,-3.95f),fieldAngle,.038f,0},
-            {world(9,21.9f,.236f,true),.93f,.06f,0}, {{35.01f,.588f,-58.72f},2.41552f,-.1383f,0},
+            {world(9,21.9f,.236f,true),.93f,.06f,0}, {{31.03f,.588f,-55.235f},.006f,-.115f,0},
             {{58.39f,.258f,12.9f},0,.05f,0}, {{17.24f,5.493f,-19.37f},-pi/2,.035f,0},
-            {world(9,-32),.25f,-.125f,0},
+            {world(8.62f,-45.71f),fieldAngle-.052f,-.094f,0},
             {world(22.3f,-19,.236f),1.74f,.06f,0},
             {world(25.46f,-32,.15f),fieldAngle+pi/2,.405f,0},
-            {world(-10.741f,.58f,-3.91f),2.276f,.082f,0},
+            {world(3.76f,-19.10f,-3.911f),fieldAngle+pi/2+.22f,-.088f,0},
             {{40.5f,5.485f,-58.25f},1.558f,.014f,0},
             {{47.993f,5.485f,-57.66f},0,-.048f,0},
             {{25.43f,5.485f,34.3f},pi/2,-.044f,0},
             {world(32.01f,16,.15f),fieldAngle+pi/2,-.046f,0},
-            {{7.38f,.15f,34.22f},-0.454995f,.067f,0}, // garden bridge
+            {world(30.885f,-13.83f,.165f),fieldAngle+2.102f,.159f,0}, // small bridge under the sports-deck canopy
             {world(-31.287f,-9.60f,-3.95f),fieldAngle+1.025f,-.142f,0},
 #include "extra_stops.inc"
+            {world(30.7f,-13.49f,-3.95f),fieldAngle+pi/2,-.056f,0},
+            {{3.71f,5.485f,18.9f},pi/2,-.042f,0},
+            // 0472: cross street, north road and west service street.
+            // 0481: look across the open western approach to the B1 stair.
+            {world(-8.f,29.04f,.15f,true),fieldAngle-pi/2,.025f,0},
+            {world(-40.7f,-5.32f,.15f),fieldAngle-pi/2,.08f,0},
+            {{-42.f,.15f,-79.1f},pi/2,.01f,0},
+            {{-63.f,.15f,-48.5f},pi,.02f,0},
         };
         static_assert(sizeof(places)/sizeof(places[0])==destinations);
         active=(i>=0&&i<destinations)?i:13;
@@ -149,11 +230,23 @@ struct Body {
         }
         if(dot(shot,shot)>.00005f){
             const V3 prev=local(ball);
-            shot.y-=10.3f*dt;ball+=shot*dt;
+            shot.y-=10.3f*dt;
+            // Posts, the bar and the mesh behind them are real collision
+            // triangles. At 23 m/s a discrete position test can skip a post.
+            float remaining=dt;
+            for(int i=0;i<3&&remaining>1.e-6f;i++){
+                V3 move=shot*remaining;
+                auto hit=contact9::sweep(room,ball,move,radius,floorY+.0048f);
+                V3 travel=move*hit.fraction;
+                ball+=travel;rollBy(travel);
+                if(!hit.hit)break;
+                ball+=hit.normal*.0006f;
+                float vn=dot(shot,hit.normal);
+                if(vn<0)shot-=hit.normal*(1.56f*vn);
+                remaining*=1-hit.fraction;
+            }
             if(ball.y<restY){ball.y=restY;shot.y=shot.y<-.52f?-shot.y*.33f:0.f;}
             const float drag=std::exp(-dt*(ball.y<restY+.009f?.49f:.095f));
-            ballRoll+=dt*std::sqrt(shot.x*shot.x+shot.z*shot.z)/radius;
-            if(ballRoll>2.f*pi)ballRoll-=2.f*pi;
             shot.x*=drag;shot.z*=drag;
             const V3 q=local(ball);
             // Credit only the whole ball across the line, inside both posts and
@@ -175,6 +268,8 @@ struct Body {
     // smaller gap than the near clip distance to avoid seeing through soffits.
     float headroom(V3 base,float rise)const{
         float d=rise+.023f;
+        auto crown=contact9::sweep(room,base+V3(0,stature-.159f,0),V3(0,d,0),.158f);
+        if(crown.hit)d*=crown.fraction;
         for(auto offset:{V3{},V3(.158f,0,0),V3(-.158f,0,0),V3(0,0,.158f),V3(0,0,-.158f)}){
             V3 start=base+offset+V3(0,stature-.065f,0);
             float hit=ray7(room,start,{0,1,0},d+.067f,.0002f);
@@ -245,7 +340,16 @@ struct Body {
         const V3 input={(right*c-forward*s)/l,0,(-right*s-forward*c)/l};
         const bool moving=dot(input,input)>.0001f;
         V3 target=input*(run?sprintSpeed:walkSpeed);
-        float accel=grounded?(moving?(dot(target,velocity)<-.03f?29.f:18.8f):25.6f):(moving?8.8f:4.15f);
+        // Break traction deliberately in air, but plant the feet indoors.
+        // A reversal sheds existing momentum faster than a fresh start.
+        float accel=moving?8.8f:4.15f;
+        if(grounded){
+            float v=len(velocity),along=dot(input,velocity);
+            if(!moving)accel=42.f+3.f*v;
+            else if(along<-.03f)accel=44.f+2.5f*v;
+            else if(along>len(target)+.05f)accel=35.f;
+            else accel=23.2f+12.f*limit7((v-along)/1.8f);
+        }
         V3 change=target-velocity;
         velocity+=change*lo(1.f,accel*dt/hi(.000001f,len(change)));
         const V3 old=feet;
@@ -259,14 +363,15 @@ struct Body {
         }
         if(moving){
             const float a=std::atan2(-input.x,-input.z)-heading;
-            heading=approach(heading,heading+std::atan2(std::sin(a),std::cos(a)),17.f,dt);
+            heading=approach(heading,heading+std::atan2(std::sin(a),std::cos(a)),22.f,dt);
         }
         if(grounded&&speed>.026f){
             stride+=dt*lo(14.4f,speed*2.33f+1.68f);
             if(stride>2.f*pi)stride-=2.f*pi;
         }
         if(feet.y< -7.f||!std::isfinite(feet.y)){go(active);return;}
-        pace=approach(pace,limit7(speed/3.4f),16.f,dt);
+        pace=approach(pace,limit7(speed/3.4f),19.f,dt);
+        runBlend=approach(runBlend,limit7((speed-3.1f)/2.7f),13.f,dt);
         airBlend=approach(airBlend,grounded?0.f:1.f,23.f,dt);
         landSpeed+=(-320.f*landDip-29.f*landSpeed)*dt;
         landDip=limit7(landDip+landSpeed*dt,-.075f,.025f);
@@ -284,17 +389,17 @@ struct Body {
         for(int k=0;k<n;++k)tick(dt/(float)n,right,forward,run);
     }
     V3 camera(float dt){
-        if(first)return V3(feet.x,viewH+eye+landDip+.007f*std::sin(stride*2.f)*pace*(1-airBlend),feet.z);
-        const V3 pivot(feet.x,viewH+eye+.06f+landDip*.46f,feet.z);
+        if(first)return V3(feet.x,viewH+eye+landDip+.0045f*std::sin(stride*2.f)*pace*(1-airBlend),feet.z);
+        // Frame the shoulders when the wheel is pulled in for inspection.
+        const float portrait=limit7((2.05f-zoom)/1.03f);
+        const V3 pivot(feet.x,viewH+eye+.06f+landDip*.46f-.29f*portrait,feet.z);
         const float c=std::cos(yaw),s=std::sin(yaw),ct=std::cos(tilt),st=std::sin(tilt);
-        const V3 back(s*ct,st,c*ct),side(c*.082f,0,-s*.082f),up(-s*st*.065f,ct*.065f,-c*st*.065f);
+        const V3 back(s*ct,st,c*ct);
         const float reach=hi(.04f,st<0.f?lo(zoom,1.16f/-st):zoom);
-        float limit=reach;
-        const V3 samples[]={pivot,pivot+side,pivot-side,pivot+up,pivot-up};
-        for(const V3& p:samples){
-            const float hit=ray7(room,p,back,limit+.17f,.0002f);
-            limit=lo(limit,hi(.04f,hit-.17f));
-        }
+        // Continuous camera boom, not a centre ray plus four blind strips.
+        // Pull in immediately; retain the damped release when a door clears.
+        auto obstacle=contact9::sweep(room,pivot,back*reach,.132f);
+        float limit=obstacle.hit?hi(.04f,reach*obstacle.fraction-.008f):reach;
         lagDist=limit<lagDist?limit:approach(lagDist,limit,9.f,hi(0.f,dt));
         return pivot+back*hi(.04f,lagDist);
     }

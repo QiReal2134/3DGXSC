@@ -5,11 +5,8 @@ inline void Person::rosette(V3 o,V3 u,V3 v,float size){
         auto point=[&](float l){
             return o+(d*(.48f+.43f*cosf(l))+t*(.33f*sinf(l)+.13f*cosf(l))+n*(.065f*sinf(2*l)+.06f))*size;
         };
-        for(int j=0;j<12;j++){
-            V3 a=point(j*pi/6),b=point((j+1)*pi/6);
-            cord(a,b,size*.098f,0x483961,5);
-            cord(a+n*(size*.062f),b+n*(size*.062f),size*.061f,0xFFF7F3,5);
-        }
+        studio::seam<14>(*this,[&](float t){return point(t*2*pi);},size*.098f,0x483961);
+        studio::seam<14>(*this,[&](float t){return point(t*2*pi)+n*(size*.062f);},size*.061f,0xFFF7F3);
     }
 }
 inline void Person::pack(){
@@ -41,14 +38,14 @@ inline void Person::pack(){
             }
         }
         V3 elbow=wing(.29f,-.044f,.068f);
-        cord(hinge,elbow,.023f,0xA997C9);cord(elbow,wrist,.017f,0xD6CAEE);
+        studio::pipe<12,9>(*this,[&](float t){
+            return studio::cubic(hinge,studio::lerp(hinge,elbow,.8f)-Y()*.05f,elbow-Y()*.043f,wrist,t);
+        },[](float t){return .024f-.012f*t;},0xAEA0CC,Y());
+        oval(hinge,.031f,.034f,.028f,0x9585B2);
         for(int j=0;j<=3;j++){
-            V3 prev=wrist;
-            for(int i=1;i<=8;i++){
-                float t=i/8.f;
-                V3 next=mix(wrist,f[j],t)+X()*(s*.028f*sinf(pi*t));
-                cord(prev,next,(j==3?.012f:.006f)*(1-.77f*t),j==3?0xE5DDF7:0x9185B5);prev=next;
-            }
+            studio::pipe<8,6>(*this,[&](float t){
+                return mix(wrist,f[j],t)+X()*(s*.028f*sinf(pi*t));
+            },[&](float t){return (j==3?.012f:.006f)*(1-.85f*t);},j==3?0xE5DDF7:0x9185B5);
         }
         oval(wrist,.018f,.019f,.018f,0xE8DEF8);
     }
@@ -60,15 +57,18 @@ inline void Person::pack(){
         roomBehind=std::min(roomBehind,std::max(.25f,(hit-.17f)/.64f));
     }
     auto tail=[&](float t){
-        float a=pi*t;
+        // Lay the root into the jacket along its normal, then turn down.
+        // The first ring and its closure are both entirely inside the torso.
+        float u=t*(.30f+.70f*smooth(t/.25f));
+        float a=pi*u;
         return pelvis+V3((.263f+.09f*(1-roomBehind))*sinf(a*1.35f)+.087f*t*move*cycle,
           .038f-.724f*sinf(a*.695f)+.095f*air*t,
-          .092f+roomBehind*(.405f*sinf(a*.72f)+.078f*move*t+.108f*t*t));
+          .020f+.072f*smooth(t/.13f)+roomBehind*(.405f*sinf(pi*t*.72f)+.078f*move*t+.108f*t*t));
     };
     model.bind(19,tail(0));model.bind(20,tail(.32f));model.bind(21,tail(.64f));
     Ring ring[19];
     for(int i=0;i<19;i++){
-        float t=i/18.f,r=.071f*powf(1.f-t,.68f)+.002f;
+        float t=i/18.f,r=(.065f+.006f*smooth(t/.22f))*powf(1.f-t,.68f)+.002f;
         ring[i]=section(tail(t),tail(t+.01f)-tail(t-.01f),r,r*.93f);
     }
     loft(19,16,ring,[&](int i,int j,float a,float b){

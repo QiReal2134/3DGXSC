@@ -79,11 +79,22 @@ inline void actions9(Renderer7& r, Control7& c, const fs::path& dir){
  c.sky.adaptive=false;c.sky.forcedScale=1;c.sky.setTime(982);tap(VK_F6);frames(195);tap(VK_F1);require(!c.hud,"F1");
  snap("rain",18);tap(VK_F7);frames(195);snap("snow",18);
  c.visit(13);snap("sheltered",12);tap(VK_F5);frames(195);
+ if(r.temporal)require(r.filmFrames>=12,"Classroom cannot accumulate TAA");
+ const unsigned prior=r.probeCommits;
+ auto draw=[&](int frames){for(int i=0;i<frames;i++){r.render(c,6.15f);check7(r.swap->Present(0,0),"Probe test");}};
+ c.sky.setTime(1260);draw(1);
+ require(!r.temporal||r.filmFrames==1,"Clear all history at a day/night cut");
+ draw(35);
+ for(const auto& old:r.probeLight)require(!r.staleProbe(r.previous,old),"Environment map did not relight");
+ auto commits=r.probeCommits;draw(8);
+ require(commits>=prior+5&&r.probeCommits==commits,"Incremental probe refresh must settle");
+ std::cout<<"PASS TAA cuts and accumulation, 5/5 complete environment probes refreshed then idle\n";
+
  c.sky.setTime(560);c.eye={26.24f,7.675f,-17.801f};c.yaw=-PI7/2;c.tilt=0;
  snap("clock-0920",7);c.sky.setTime(1355);snap("clock-2235",7);
  require(r.clocks.mounts.size()==8,"Eight time displays");
- c.visit(5);c.sky.setTime(1050);snap("sunset",15);c.sky.setTime(1280);snap("night",15);
- tap(VK_F6);frames(195);snap("night-rain",15);
+ c.visit(5);c.sky.setTime(1050);snap("sunset",36);c.sky.setTime(1280);snap("night",36);
+ tap(VK_F6);frames(195);snap("night-rain",36);
  c.sky.setTime(620);tap(VK_F5);frames(195);c.visit(13);
  auto before=c.p.feet;float angle=c.p.yaw;c.look(150,-90);frames(1);float part=angle-c.p.yaw;
  require(part>.08f&&part<.32f,"Mouse filter first step");frames(24);
@@ -115,21 +126,42 @@ inline void actions9(Renderer7& r, Control7& c, const fs::path& dir){
    checkHit(index8::goOn);checkHit(index8::exitApp);
    if(page==0){
     checkHit(index8::teleport);checkHit(index8::guide);
-    for(int group=0;group<3;group++){
+    for(int group=0;group<index8::categories;group++){
      click(index8::category+group);require(c.category==group,"Category state");
      for(int col=0;col<columns(group);col++)for(int row=0;row<rows(group,col);row++)checkHit(cell(group,col,row));
     }
     tap('D');require(c.category==0,"Category keyboard wrap");
+    tap('A');require(c.category==index8::categories-1,"Reverse category keyboard wrap");
+    tap(VK_DOWN);require(c.focus==cell(c.category,0,0),"West walk first keyboard selection");
+    tap(VK_UP);require(c.focus==cell(c.category,0,rows(c.category,0)-1),"West walk keyboard wrap");
+    tap('D');
    }else if(page==1)for(int id=preset;id<=frameCap;id++)checkHit(id);
   }
   click(tab+1);auto label="panel-"+std::to_string(w);snap(label.c_str(),2);
  }
  resize(1920,1080);tap(VK_ESCAPE);c.hud=false;c.sky.adaptive=false;c.sky.forcedScale=.65f;snap("scaled",6);
  require(r.iw==1248&&r.ih==702&&r.W==1920&&r.H==1080,"1080p envelope mismatch");
+ tap(VK_F12);require(c.shootPhoto,"Photo hotkey");
+ c.shootPhoto=false;auto oldSky=c.sky;bool wasHUD=c.hud;
+ r.photograph(c,6.15f,dir/"photograph.png",40);captures++;
+ require(c.hud==wasHUD&&c.sky.rtQuality==oldSky.rtQuality&&c.sky.forcedScale==oldSky.forcedScale&&
+         c.sky.adaptive==oldSky.adaptive&&!r.photo&&!r.filmFrames,"Photo settings restore");
+ require(fs::file_size(dir/"photograph.png")>8192,"Empty photo");
+ std::cout<<"PASS F12 + 40 frozen samples + settings restore\n";
+ key(VK_SHIFT,true);tap(VK_F12);key(VK_SHIFT,false);
+ require(c.shootPhoto&&c.focusPhoto,"Shift-F12 focus latch");
+ c.shootPhoto=false;c.focusPhoto=false;
+ auto eye=c.eye;float yaw=c.yaw,tilt=c.tilt;
+ r.photograph(c,6.15f,dir/"lens.png",64,true);captures++;
+ require(!r.photo&&!r.filmFrames&&!r.lensSamples&&!r.focusPlane&&!r.entranceRadius&&
+         len(c.eye-eye)==0&&yaw==c.yaw&&tilt==c.tilt&&c.hud==wasHUD&&c.sky.rtQuality==oldSky.rtQuality&&
+         c.sky.adaptive==oldSky.adaptive&&c.sky.forcedScale==oldSky.forcedScale,"Lens settings restore");
+ require(fs::file_size(dir/"lens.png")>8192,"Empty focused photograph");
+ std::cout<<"PASS Shift+F12 + centre meter + 64 pupil samples + pose and settings restore\n";
  Budget9 b;for(int j=0;j<128;j++){b.observe(22);b.adjust(true,1);}
  require(b.scale==.65f,"Dynamic reduction");
  for(int j=0;j<850;j++){b.observe(8);b.adjust(true,1);}require(b.scale>.999f,"DRS recovery");
  b.pressure=true;b.adjust(true,1);require(b.scale<=.8001f,"Local memory pressure");
  std::cout<<"PASS 3 viewport layouts and hit tests; DRS synthetic 22 ms -> 65%, 8 ms -> 100%, pressure -> 80%\n";
- r.budget.drain(r.ctx.Get());std::cout<<"PASS "<<captures<<" integration captures; peak DXGI process local="<<r.budget.peak<<" MiB\n";
+ r.budget.drain(r.ctx.Get());std::cout<<"PASS "<<captures<<" integration captures + 1 opening image; peak DXGI process local="<<r.budget.peak<<" MiB\n";
 }
